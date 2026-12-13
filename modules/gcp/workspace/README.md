@@ -144,16 +144,49 @@ you log in to on the box: gh, gcloud, claude, tsh, the forwarded ssh-agent.
 | Teleport node identity (`/data/teleport`) | `sudo` | no (root only) |
 | dev's Rex server | yes | no (its socket is dev's alone) |
 
-Start an agent session from a Rex pane, or any dev shell:
+### Daily flow
+
+1. On the Mac: `scripts/devbox up`, then open a Rex pane on the box. That
+   shell is `dev`: you.
+2. Start an agent on a repo you have checked out:
+
+   ```sh
+   devbox-agent -C ~/code/ocidex          # Claude Code as agent, on ocidex
+   devbox-agent -C ~/code/ocidex bash     # or a shell there
+   ```
+
+3. Review what it pushes: branches and PRs from the GitHub App's bot. You
+   merge.
+
+`devbox-agent -C DIR` gives agent its own clone of your checkout at the same
+path under `/home/agent` (`~/code/ocidex` → `/home/agent/code/ocidex`), from
+the same remote, through the GitHub App. It clones the checkouts the repo's
+Flox environment includes by path too (`{ dir = "../common" }`), so the
+include resolves, then runs Claude Code inside `flox activate`: every tool the
+repo declares is on agent's PATH. Tools belong in the repos' Flox
+environments, never in this boot script. Clones that exist are only fetched,
+so agent's branches and uncommitted work survive between sessions. Only your
+checkouts' paths and remotes cross over, never their files: a shared checkout
+would let agent plant hooks that later run as you, with your key. The App has
+to be installed on every repo involved, includes included (`common` is
+pfenerty/planning).
+
+agent's global git hooks match yours: `~/.config/git/hooks` stubs that hand
+off to `~/code/common/bin/git-hook-dispatch` (bd-sync, then the repo's
+`.beads/hooks`, such as homelab's secret guard).
+
+Other forms:
 
 ```sh
-devbox-agent claude        # Claude Code as agent, in /home/agent
-devbox-agent               # a login shell as agent
+devbox-agent               # a login shell as agent, in /home/agent
+devbox-agent CMD...        # CMD as agent, in /home/agent
 ```
 
 `devbox-agent` is `sudo -u agent` with a fresh environment: nothing of yours
 carries over but the terminal settings. agent's home is on the data disk, and
-the boot script installs Claude Code for it there.
+the boot script installs Claude Code for it there. The scripts are
+[`devbox-agent.sh`](devbox-agent.sh) (yours) and
+[`devbox-agent-workspace.sh`](devbox-agent-workspace.sh) (agent's half).
 
 The metadata block matters: that token is the VM's own identity, the one
 Teleport trusts to join the node. It's a systemd unit
@@ -256,8 +289,8 @@ but not Secrets, exec or create. Agents re-run pipelines through
 Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
 as the GitHub App, so only what the repository defines runs.
 
-kubectl and tkn come from the repos' Flox environments (ocidex, homelab), not
-the image. After changing `agent_kubernetes`, apply the roles with
+kubectl and tkn come from the repo's Flox environment (`devbox-agent -C`),
+not the image. After changing `agent_kubernetes`, apply the roles with
 `tofu output -raw workspace_teleport_agent_resources | tctl create -f`, then
 `devbox down && devbox up` for the new tbot config.
 

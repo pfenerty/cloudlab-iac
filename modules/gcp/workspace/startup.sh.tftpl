@@ -81,21 +81,17 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now devbox-agent-firewall.service
 
-# dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as agent, in
-# agent's home, with a fresh login environment: nothing of dev's carries over
-# but the terminal settings. Not `sudo -i`, which re-quotes the arguments and
-# breaks any that hold newlines.
-cat > /usr/local/bin/devbox-agent <<'WRAPPER'
-#!/bin/bash
-# devbox-agent [CMD...]: run CMD (default: a login shell) as the agent user.
-cd /
-[ $# -gt 0 ] || set -- bash -l
-exec sudo -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
-  SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin \
-  TERM="$${TERM:-xterm-256color}" COLORTERM="$${COLORTERM:-}" LANG="$${LANG:-C.UTF-8}" \
-  bash -lc 'cd ~ && exec "$@"' devbox-agent "$@"
-WRAPPER
-chmod 0755 /usr/local/bin/devbox-agent
+# dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as agent, with
+# a fresh login environment, or `devbox-agent -C ~/code/REPO` for Claude Code
+# in agent's own clone of that repo, inside its Flox environment. The scripts
+# are devbox-agent.sh and devbox-agent-workspace.sh next to this template.
+cat > /usr/local/bin/devbox-agent <<'DEVBOX_AGENT'
+${devbox_agent}
+DEVBOX_AGENT
+cat > /usr/local/bin/devbox-agent-workspace <<'DEVBOX_AGENT_WORKSPACE'
+${devbox_agent_workspace}
+DEVBOX_AGENT_WORKSPACE
+chmod 0755 /usr/local/bin/devbox-agent /usr/local/bin/devbox-agent-workspace
 
 # Start dev's user services (the Rex server, from `rex server install`) at
 # boot without a login. systemd keeps this flag on the boot disk, so every

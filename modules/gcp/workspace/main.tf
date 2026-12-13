@@ -118,6 +118,8 @@ resource "google_compute_instance_template" "this" {
         token_name = local.join_token_name
       })
       project_id                  = var.project_id
+      devbox_agent                = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+      devbox_agent_workspace      = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       agent_gcp_credential_config = var.agent_identity.credential_config
       claude_auth                 = var.agent_claude_auth
       anthropic_api_key_secret    = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
