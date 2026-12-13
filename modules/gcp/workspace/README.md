@@ -166,7 +166,7 @@ place on every boot.
 |---|---|---|
 | Teleport | bot `devbox-agent` | tbot (root) joins with the VM's GCP identity. Its role can only fetch its workload identity: no logins, nodes or clusters |
 | Google Cloud | `devbox-agent@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent`) in `/run/devbox-agent/creds`, readable by agent alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
-| GitHub | not yet | a GitHub App (lab-m1i) |
+| GitHub | the GitHub App's bot (`APP-SLUG[bot]`) | 1-hour installation tokens from root's `devbox-github-mint`. See [GitHub for agent](#github-for-agent) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
 As agent, gcloud and the Google SDKs pick the identity up from
