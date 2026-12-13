@@ -388,20 +388,21 @@ if [ ! -x /home/agent/.local/bin/claude ]; then
 fi
 
 # Claude Code's managed settings (every user on the box): a SessionStart hook
-# that warns when Claude runs as dev, who holds your identities. Agent work
-# belongs to agent (devbox-agent -C). The script is claude-as-dev-warning.sh.
+# that warns when Claude runs as dev, who holds your identities (agent work
+# belongs to agent: devbox-agent -C), and tells agent's Claude how its PRs get
+# merged. The script is claude-session-context.sh.tftpl.
 install -d -m 0755 /etc/claude-code /usr/local/lib/devbox
-cat > /usr/local/lib/devbox/claude-as-dev-warning <<'CLAUDE_AS_DEV_WARNING'
-${claude_as_dev_warning}
-CLAUDE_AS_DEV_WARNING
-chmod 0755 /usr/local/lib/devbox/claude-as-dev-warning
+cat > /usr/local/lib/devbox/claude-session-context <<'CLAUDE_SESSION_CONTEXT'
+${claude_session_context}
+CLAUDE_SESSION_CONTEXT
+chmod 0755 /usr/local/lib/devbox/claude-session-context
 cat > /etc/claude-code/managed-settings.json <<'MANAGED_SETTINGS'
 {
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "/usr/local/lib/devbox/claude-as-dev-warning" }
+          { "type": "command", "command": "/usr/local/lib/devbox/claude-session-context" }
         ]
       }
     ]
@@ -587,6 +588,24 @@ HELPER
 cat > /usr/local/lib/devbox-agent/bin/gh <<'GH'
 #!/bin/bash
 # gh with a token for this checkout's GitHub owner (else the default owner).
+%{ if github_reviewer != "" ~}
+# Agents' PRs merge with ${github_reviewer}'s approval (cloudlab-iac github.tf):
+# `gh pr create` requests it unless a reviewer is named, and `gh pr merge` is
+# refused here (GitHub would refuse it too).
+case "$${1:-} $${2:-}" in
+  "pr merge")
+    echo "gh: agents don't merge. ${github_reviewer} reviews and merges this PR." >&2
+    exit 1
+    ;;
+  "pr create")
+    reviewer_given=
+    for a in "$@"; do
+      case $a in -r|--reviewer|--reviewer=*|-r?*) reviewer_given=1 ;; esac
+    done
+    [ -n "$reviewer_given" ] || set -- "$@" --reviewer ${github_reviewer}
+    ;;
+esac
+%{ endif ~}
 owner=$(git remote get-url origin 2>/dev/null | sed -nE 's#^.*github\.com[:/]([^/]+)/.*$#\1#p')
 GH_TOKEN=$(/usr/local/lib/devbox-agent/bin/devbox-github-token $owner) || exit 1
 export GH_TOKEN

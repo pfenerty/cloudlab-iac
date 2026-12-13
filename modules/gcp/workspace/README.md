@@ -152,8 +152,9 @@ gcloud and tsh logins, so anything it pushes is pushed as you. Claude is told
 to confirm before any push, PR or login, and to suggest `devbox-agent -C`
 for agent work. It's a SessionStart hook in Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`, from
-[`claude-as-dev-warning.sh`](claude-as-dev-warning.sh)), silent for agent. A
-warning, not a block: running Claude as yourself on purpose still works.
+[`claude-session-context.sh.tftpl`](claude-session-context.sh.tftpl)). A
+warning, not a block: running Claude as yourself on purpose still works. As
+agent, the same hook tells Claude how its PRs get merged (below).
 
 ### Daily flow
 
@@ -281,11 +282,17 @@ Set it up once:
 4. Set `agent_github_app = { client_id = "Iv23...", default_owner = "..." }`
    on `module.workspace`, apply, and `devbox down && devbox up`.
 
-The App can push branches and open PRs, but not update a default branch: the
-root's `github.tf` puts a `humans-merge` ruleset on each public repo it can
-reach, which only repo admins (you, and tokens that act as you) bypass.
-Private repos can't have rulesets on GitHub Free, so keep the App's
-installation to the repos agents need.
+The App can push branches and open PRs, but its PRs merge only with your
+approval. The root's `github.tf` adds a `CODEOWNERS` naming only you
+(`agent_github_app.reviewer`) and a `humans-merge` ruleset on each public
+repo it can reach: PRs into the default branch need a code-owner approval,
+given again after any later push. Apps can't be code owners, so the App
+can't approve anything. agent's `gh pr create` requests your review unless
+it names a reviewer, `gh pr merge` is refused, and agent's Claude is told
+the same at session start. Your own PRs (and Renovate's, whose token is
+yours) merge through the admin bypass, since GitHub doesn't let you approve
+your own. Private repos can't have rulesets on GitHub Free, so keep the
+App's installation to the repos agents need.
 
 agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
 `ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
