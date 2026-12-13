@@ -167,6 +167,7 @@ place on every boot.
 | Teleport | bot `devbox-agent` | tbot (root) joins with the VM's GCP identity. Its role can only fetch its workload identity: no logins, nodes or clusters |
 | Google Cloud | `devbox-agent@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent`) in `/run/devbox-agent/creds`, readable by agent alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
 | GitHub | the GitHub App's bot (`APP-SLUG[bot]`) | 1-hour installation tokens from root's `devbox-github-mint`. See [GitHub for agent](#github-for-agent) |
+| Kubernetes | group(s) from `agent_kubernetes`, e.g. `teleport:ci-debug` on homelab | tbot keeps a kubeconfig in `/run/devbox-agent/kube`, readable by agent alone; agent's login shells export `KUBECONFIG`. See [Kubernetes for agent](#kubernetes-for-agent) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
 As agent, gcloud and the Google SDKs pick the identity up from
@@ -239,6 +240,29 @@ Set it up once:
 agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
 `ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
 `devbox-github-mint --identity`.
+
+### Kubernetes for agent
+
+`agent_kubernetes` maps Teleport kube clusters to the Kubernetes groups agent
+acts as there, e.g. `{ homelab = ["teleport:ci-debug"] }`. Each cluster gets a
+bot role (`devbox-agent-kube-<cluster>`) matching its kube agent's label
+`cluster=<cluster>`, and tbot writes one kubeconfig for all of them, with
+certificates it renews. No login step, nothing long-lived, and the cluster's
+own RBAC decides what the groups can do.
+
+On homelab, `teleport:ci-debug` (pfenerty/homelab, `apps/teleport-agent`) can
+read PipelineRuns, TaskRuns, their pods, logs and events in the CI namespaces,
+but not Secrets, exec or create. Agents re-run pipelines through
+Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
+as the GitHub App, so only what the repository defines runs.
+
+kubectl and tkn come from the repos' Flox environments (ocidex, homelab), not
+the image. After changing `agent_kubernetes`, apply the roles with
+`tofu output -raw workspace_teleport_agent_resources | tctl create -f`, then
+`devbox down && devbox up` for the new tbot config.
+
+The clusters themselves join through `teleport-kube.tf` at the root
+(`teleport_kube_resources`).
 
 ## Joining Teleport
 

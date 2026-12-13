@@ -74,6 +74,12 @@ module "workspace" {
     client_id     = "Iv23liNP45MkyEnQbdgI"
     default_owner = "pfenerty"
   }
+
+  # Read-only CI debugging on homelab (ci-debug RBAC in pfenerty/homelab,
+  # apps/teleport-agent). Re-runs go through Pipelines-as-Code instead.
+  agent_kubernetes = {
+    homelab = ["teleport:ci-debug"]
+  }
 }
 
 # The coding agents' own Google Cloud identity, with no key: Teleport vouches
