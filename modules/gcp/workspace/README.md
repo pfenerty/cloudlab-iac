@@ -144,6 +144,17 @@ you log in to on the box: gh, gcloud, claude, tsh, the forwarded ssh-agent.
 | Teleport node identity (`/data/teleport`) | `sudo` | no (root only) |
 | dev's Rex server | yes | no (its socket is dev's alone) |
 
+### Claude as dev warns
+
+Claude Code started as `dev` (plain `claude` in your shell) opens with a
+warning: that session can use your forwarded SSH key, git identity and gh,
+gcloud and tsh logins, so anything it pushes is pushed as you. Claude is told
+to confirm before any push, PR or login, and to suggest `devbox-agent -C`
+for agent work. It's a SessionStart hook in Claude Code's managed settings
+(`/etc/claude-code/managed-settings.json`, from
+[`claude-as-dev-warning.sh`](claude-as-dev-warning.sh)), silent for agent. A
+warning, not a block: running Claude as yourself on purpose still works.
+
 ### Daily flow
 
 1. On the Mac: `scripts/devbox up`, then open a Rex pane on the box. That
