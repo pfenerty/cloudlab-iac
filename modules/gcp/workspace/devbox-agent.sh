@@ -83,7 +83,9 @@ while [ ${#pending[@]} -gt 0 ]; do
       includes+=("$r" "$u")
       pending+=("$t")
     else
-      echo "devbox-agent: agent won't have $path, which $top/.flox includes" >&2
+      echo "devbox-agent: agent won't get $path, which $top/.flox includes." \
+        "Flox still activates (manifest.lock holds the include), but agent's git" \
+        "hooks can't reach it. Make it a git checkout to fix that." >&2
     fi
   done < <(sed -nE -e '/^[[:space:]]*#/d' \
     -e 's/.*[{,][[:space:]]*dir[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$manifest")
