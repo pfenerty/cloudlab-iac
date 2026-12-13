@@ -281,6 +281,12 @@ Set it up once:
 4. Set `agent_github_app = { client_id = "Iv23...", default_owner = "..." }`
    on `module.workspace`, apply, and `devbox down && devbox up`.
 
+The App can push branches and open PRs, but not update a default branch: the
+root's `github.tf` puts a `humans-merge` ruleset on each public repo it can
+reach, which only repo admins (you, and tokens that act as you) bypass.
+Private repos can't have rulesets on GitHub Free, so keep the App's
+installation to the repos agents need.
+
 agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
 `ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
 `devbox-github-mint --identity`.

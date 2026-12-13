@@ -69,7 +69,8 @@ module "workspace" {
     signing_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhE52ErCLPzPxXB/HSo8NjwR92Mm/vu52KZE0b4yHD9"
   }
 
-  # The agents' GitHub App (its key is in agent-github-app-key).
+  # The agents' GitHub App (its key is in agent-github-app-key). github.tf
+  # keeps it off default branches: only you merge.
   agent_github_app = {
     client_id     = "Iv23liNP45MkyEnQbdgI"
     default_owner = "pfenerty"
