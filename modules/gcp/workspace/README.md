@@ -138,7 +138,7 @@ you log in to on the box: gh, gcloud, claude, tsh, the forwarded ssh-agent.
 |---|---|---|
 | UID | 2000 | 2001 |
 | sudo | yes | no |
-| Docker | yes (rootful, privileged) | no |
+| Docker | yes (rootful, privileged) | its own rootless daemon: no privileged containers |
 | The other's home | `sudo` | no (`/home/*` are 0750) |
 | GCE metadata server (the VM's Google identity) | yes | no: refused by a firewall rule for UID 2001 |
 | Teleport node identity (`/data/teleport`) | `sudo` | no (root only) |
@@ -290,6 +290,27 @@ installation to the repos agents need.
 agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
 `ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
 `devbox-github-mint --identity`.
+
+### Docker for agent
+
+agent has its own Docker daemon, rootless: Ubuntu's dockerd under
+rootlesskit, run by agent's systemd user manager
+(`devbox-agent-docker.service`), with containers in agent's user namespace.
+agent's shells set `DOCKER_HOST=unix:///run/user/2001/docker.sock`, so
+`docker`, `docker compose`, `docker buildx` and testcontainers just work.
+Images and volumes live in `/home/agent/.local/share/docker`, on the data
+disk.
+
+It can't reach yours, and yours can't reach it. Its containers get the
+network through slirp4netns, a process of agent's, so the metadata-server
+block covers them, and they can't reach services on the box's loopback.
+Privileged containers (Talos-in-Docker, `make dev-up`) don't work rootless:
+run those as yourself, or on a scratch VM. Logs:
+`sudo journalctl _UID=2001 -u devbox-agent-docker` or, as agent,
+`journalctl --user -u devbox-agent-docker`.
+
+`dockerd-rootless.sh` is Docker's own launcher, vendored from the release
+matching Ubuntu's `docker.io` (which ships dockerd but not the launcher).
 
 ### Kubernetes for agent
 

@@ -274,6 +274,65 @@ if ! command -v docker >/dev/null; then
 fi
 systemctl enable --now docker
 
+# --- Rootless Docker for agent ----------------------------------------------
+# agent can't use dev's daemon (rootful: the docker group is root in all but
+# name), so it gets its own: Ubuntu's dockerd under rootlesskit, as agent,
+# in agent's user namespace (subuids 231072+). Its socket is
+# /run/user/2001/docker.sock and its data ~/.local/share/docker, on the data
+# disk. Containers reach the network through slirp4netns, a process of
+# agent's, so agent's metadata-server block covers them too, and they can't
+# reach the box's loopback (--disable-host-loopback). Enough for
+# testcontainers, Playwright and builds; not for privileged containers
+# (Talos-in-Docker), which stay with dev or scratch VMs.
+if ! command -v rootlesskit >/dev/null || ! command -v newuidmap >/dev/null ||
+  ! command -v slirp4netns >/dev/null; then
+  apt-get install -y rootlesskit uidmap slirp4netns dbus-user-session ||
+    { apt-get update && apt-get install -y rootlesskit uidmap slirp4netns dbus-user-session; }
+fi
+install -d -m 0755 /usr/local/lib/devbox
+cat > /usr/local/lib/devbox/dockerd-rootless.sh <<'DOCKERD_ROOTLESS'
+${dockerd_rootless}
+DOCKERD_ROOTLESS
+chmod 0755 /usr/local/lib/devbox/dockerd-rootless.sh
+# A user unit for every user's manager, but only agent's runs it.
+cat > /etc/systemd/user/devbox-agent-docker.service <<'UNIT'
+[Unit]
+Description=Rootless Docker for the agent user
+ConditionUser=agent
+
+[Service]
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/lib/devbox/dockerd-rootless.sh
+ExecReload=/bin/kill -s HUP $MAINPID
+TimeoutSec=0
+RestartSec=2
+Restart=always
+StartLimitBurst=3
+StartLimitInterval=60s
+LimitNOFILE=infinity
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+Delegate=yes
+Type=notify
+NotifyAccess=all
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --global enable devbox-agent-docker.service
+cat > /etc/profile.d/devbox-agent-docker.sh <<'PROFILE'
+if [ "$(id -u)" = 2001 ]; then
+  export DOCKER_HOST=unix:///run/user/2001/docker.sock
+fi
+PROFILE
+# agent's manager may have started (lingering) before the unit existed.
+runuser -u agent -- env XDG_RUNTIME_DIR=/run/user/2001 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/2001/bus \
+  sh -c 'systemctl --user daemon-reload && systemctl --user restart devbox-agent-docker.service' ||
+  echo "devbox: couldn't start agent's rootless Docker; see journalctl --user -M agent@ -u devbox-agent-docker" >&2
+
 # --- Flox -------------------------------------------------------------------
 # Installed fresh on every VM: /nix is on the boot disk (see above).
 if ! command -v flox >/dev/null; then
