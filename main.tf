@@ -70,10 +70,11 @@ module "workspace" {
   }
 
   # The agents' GitHub App (its key is in agent-github-app-key). github.tf
-  # keeps it off default branches: only you merge.
+  # makes its PRs need your approval; agents request it.
   agent_github_app = {
     client_id     = "Iv23liNP45MkyEnQbdgI"
     default_owner = "pfenerty"
+    reviewer      = local.agent_pr_approver
   }
 
   # Read-only CI debugging on homelab (ci-debug RBAC in pfenerty/homelab,

@@ -1,13 +1,18 @@
-# GitHub: "humans merge", enforced by GitHub rather than by convention.
+# GitHub: agents' PRs merge only with your approval, enforced by GitHub.
 #
 # Coding agents push with the cloudlab-agents GitHub App (agent_github_app on
-# module.workspace). It has Contents and Pull requests write, so it could push
-# to a default branch or merge its own PR. On each public repo it can reach,
-# a ruleset lets only repo admins update the default branch: you, and what
-# acts as you (Renovate's and apko-cicd's update tokens, which also merge
-# their auto-merge PRs as you). The App can still push other branches and
-# open PRs. Force pushes and deletions of the default branch need an admin
-# too.
+# module.workspace). It has Contents and Pull requests write, which also lets
+# it merge. On each public repo it can reach, a ruleset requires a pull
+# request into the default branch, approved by a code owner, and CODEOWNERS
+# names only you. Apps can't be code owners, so only your personal account's
+# approval counts: the App can't approve Renovate's PRs, or merge its own.
+# Agents request your review when they open a PR (the devbox's gh wrapper
+# adds it). A push after your approval needs approving again.
+#
+# GitHub never lets you approve your own PR, so your PRs, and those of tokens
+# that act as you (Renovate, apko-cicd's update job), merge through the admin
+# bypass: the "bypass rules" box. Force pushes and deletions of the default
+# branch need an admin too.
 #
 # Private repos can't have rulesets on GitHub Free, so the App's private repos
 # (planning, infra-planning, dotfiles, ocidex-web, ...) are fenced only by
@@ -21,6 +26,9 @@ provider "github" {
 locals {
   # Public, not archived, and in the App's installation (it is installed on
   # all of pfenerty's repos). Archived repos are read-only already.
+  # The only approver that counts. Must have write access to each repo.
+  agent_pr_approver = "pfenerty"
+
   agent_guarded_repos = toset([
     "apko-cicd",
     "auto-provider-id",
@@ -36,8 +44,26 @@ locals {
   ])
 }
 
-resource "github_repository_ruleset" "humans_merge" {
+# CODEOWNERS: you own everything, so a code-owner review means yours. It
+# lands on the default branch as you, before the ruleset (it'd need a PR
+# afterwards). Left alone if someone edits it later.
+resource "github_repository_file" "codeowners" {
   for_each = local.agent_guarded_repos
+
+  repository          = each.key
+  file                = ".github/CODEOWNERS"
+  content             = "# Managed by cloudlab-iac (github.tf): only this account's approval merges a PR.\n* @${local.agent_pr_approver}\n"
+  commit_message      = "chore: CODEOWNERS, so PRs need ${local.agent_pr_approver}'s approval (cloudlab-iac github.tf)"
+  overwrite_on_create = false
+
+  lifecycle {
+    ignore_changes = [content, commit_message, branch]
+  }
+}
+
+resource "github_repository_ruleset" "humans_merge" {
+  for_each   = local.agent_guarded_repos
+  depends_on = [github_repository_file.codeowners]
 
   name        = "humans-merge"
   repository  = each.key
@@ -51,7 +77,8 @@ resource "github_repository_ruleset" "humans_merge" {
     }
   }
 
-  # Repository admin (role 5): you, and tokens that act as you.
+  # Repository admin (role 5): you, and tokens that act as you. Needed for
+  # your own PRs (no self-approval) and direct pushes like this file's.
   bypass_actors {
     actor_id    = 5
     actor_type  = "RepositoryRole"
@@ -59,8 +86,15 @@ resource "github_repository_ruleset" "humans_merge" {
   }
 
   rules {
-    update           = true
     deletion         = true
     non_fast_forward = true
+
+    pull_request {
+      required_approving_review_count   = 1
+      require_code_owner_review         = true
+      require_last_push_approval        = true
+      dismiss_stale_reviews_on_push     = true
+      required_review_thread_resolution = false
+    }
   }
 }

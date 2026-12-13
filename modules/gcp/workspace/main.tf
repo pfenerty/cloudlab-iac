@@ -117,10 +117,13 @@ resource "google_compute_instance_template" "this" {
         proxy_addr = var.teleport_proxy_addr
         token_name = local.join_token_name
       })
-      project_id                  = var.project_id
-      devbox_agent                = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
-      devbox_agent_workspace      = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
-      claude_as_dev_warning       = trimsuffix(file("${path.module}/claude-as-dev-warning.sh"), "\n")
+      project_id             = var.project_id
+      devbox_agent           = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+      devbox_agent_workspace = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
+      claude_session_context = trimsuffix(templatefile("${path.module}/claude-session-context.sh.tftpl", {
+        reviewer = coalesce(try(var.agent_github_app.reviewer, null), "")
+      }), "\n")
+      github_reviewer             = coalesce(try(var.agent_github_app.reviewer, null), "")
       dockerd_rootless            = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
       agent_gcp_credential_config = var.agent_identity.credential_config
       claude_auth                 = var.agent_claude_auth
