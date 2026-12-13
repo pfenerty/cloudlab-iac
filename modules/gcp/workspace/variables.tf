@@ -146,7 +146,7 @@ variable "agent_github_app" {
     default_owner = string
   })
   default     = null
-  description = "The GitHub App the agent user pushes and opens PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: the agent user gets tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. null: no GitHub access for agents."
+  description = "The GitHub App the agent user pushes and opens PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: the agent user gets tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. The root's github.tf keeps it off those repos' default branches. null: no GitHub access for agents."
 }
 
 variable "agent_kubernetes" {
