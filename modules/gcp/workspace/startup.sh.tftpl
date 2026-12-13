@@ -328,6 +328,29 @@ if [ ! -x /home/agent/.local/bin/claude ]; then
   runuser -l agent -c 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
 fi
 
+# Claude Code's managed settings (every user on the box): a SessionStart hook
+# that warns when Claude runs as dev, who holds your identities. Agent work
+# belongs to agent (devbox-agent -C). The script is claude-as-dev-warning.sh.
+install -d -m 0755 /etc/claude-code /usr/local/lib/devbox
+cat > /usr/local/lib/devbox/claude-as-dev-warning <<'CLAUDE_AS_DEV_WARNING'
+${claude_as_dev_warning}
+CLAUDE_AS_DEV_WARNING
+chmod 0755 /usr/local/lib/devbox/claude-as-dev-warning
+cat > /etc/claude-code/managed-settings.json <<'MANAGED_SETTINGS'
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/usr/local/lib/devbox/claude-as-dev-warning" }
+        ]
+      }
+    ]
+  }
+}
+MANAGED_SETTINGS
+chmod 0644 /etc/claude-code/managed-settings.json
+
 # Rex for dev only (--user): ~/.local/bin/rex. Then `rex server install` sets
 # up dev's Rex service, which lingering (above) starts at boot. Its units are
 # in ~/.config, also on the data disk, so they survive.
