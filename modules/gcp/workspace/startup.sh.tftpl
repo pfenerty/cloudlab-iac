@@ -258,6 +258,10 @@ if [ "$(id -u)" = 2001 ]; then
   export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/agent-gcp-credentials.json
   export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/agent-gcp-credentials.json
   export CLOUDSDK_CORE_PROJECT=${project_id}
+%{ if agent_kubeconfig != "" ~}
+  # Kubernetes through Teleport (agent_kubernetes): tbot keeps it fresh.
+  export KUBECONFIG=${agent_kubeconfig}
+%{ endif ~}
 fi
 PROFILE
 

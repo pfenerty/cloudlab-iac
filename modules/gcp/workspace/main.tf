@@ -132,7 +132,10 @@ resource "google_compute_instance_template" "this" {
         workload_identity = local.agent_name
         jwt_audience      = var.agent_identity.jwt_audience
         jwt_dir           = dirname(var.agent_identity.jwt_path)
+        kube_clusters     = keys(var.agent_kubernetes)
+        kube_dir          = local.agent_kube_dir
       })
+      agent_kubeconfig = length(var.agent_kubernetes) > 0 ? "${local.agent_kube_dir}/kubeconfig.yaml" : ""
     })
   }
 

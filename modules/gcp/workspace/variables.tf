@@ -148,3 +148,9 @@ variable "agent_github_app" {
   default     = null
   description = "The GitHub App the agent user pushes and opens PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: the agent user gets tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. null: no GitHub access for agents."
 }
+
+variable "agent_kubernetes" {
+  type        = map(list(string))
+  default     = {}
+  description = "Kubernetes clusters the agent user reaches through Teleport: Teleport kube cluster name => the Kubernetes groups agent acts as there (RBAC in the cluster decides what those may do). Each cluster's kube agent must carry the label cluster=<name>. tbot keeps a short-lived kubeconfig for them in /run/devbox-agent/kube, readable by agent alone, and agent's login shells export KUBECONFIG. {}: no cluster access."
+}

@@ -18,3 +18,18 @@ services:
       path: ${jwt_dir}
       readers:
         - user: agent
+%{ if length(kube_clusters) > 0 ~}
+  # A kubeconfig for agent's clusters, with certificates tbot renews (no exec
+  # plugin, so kubectl needs nothing but the file).
+  - type: kubernetes/v2
+    disable_exec_plugin: true
+    selectors:
+%{ for c in kube_clusters ~}
+      - name: ${c}
+%{ endfor ~}
+    destination:
+      type: directory
+      path: ${kube_dir}
+      readers:
+        - user: agent
+%{ endif ~}

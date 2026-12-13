@@ -32,3 +32,8 @@ output "agent_service_account" {
   description = "The coding agents' Google service account."
   value       = module.agent_identity.service_account_email
 }
+
+output "teleport_kube_resources" {
+  description = "Join tokens for the Kubernetes clusters outside this repo (static_jwks), and the kube-admin role. Apply: tofu output -raw teleport_kube_resources | tctl create -f"
+  value       = join("---\n", concat(local.kube_join_tokens, [local.kube_admin_role]))
+}

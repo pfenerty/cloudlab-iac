@@ -31,13 +31,43 @@ locals {
 # the same GCP join method as the node (the VM's Google identity, which the
 # agent user itself can't reach), and gets short-lived JWT-SVIDs for one
 # workload identity, which Google exchanges for the agent's service account.
-# The role grants that and nothing else: no logins, no nodes, no clusters.
+# That role grants nothing else: no logins and no nodes. Kubernetes access
+# comes only from agent_kubernetes, one role per cluster (below).
 #   tofu output -raw workspace_teleport_agent_resources | tctl create -f
 locals {
   agent_name       = "${var.name}-agent"
   agent_token_name = "${var.name}-agent-gcp"
+  # tbot's kubeconfig for agent, in its service's runtime directory.
+  agent_kube_dir = "/run/devbox-agent/kube"
 
-  teleport_agent_resources = join("---\n", [
+  # One role per cluster, since a role's kubernetes_groups apply to every
+  # cluster it matches. Clusters are matched by their kube agent's label
+  # cluster=<name>. Teleport passes requests through as the given groups, and
+  # the cluster's own RBAC limits what they can do.
+  agent_kube_roles = {
+    for cluster, groups in var.agent_kubernetes : cluster => {
+      kind    = "role"
+      version = "v7"
+      metadata = {
+        name        = "${local.agent_name}-kube-${cluster}"
+        description = "Coding agents on ${var.name}: Kubernetes cluster ${cluster} as ${join(", ", groups)}"
+      }
+      spec = {
+        allow = {
+          kubernetes_labels = { cluster = cluster }
+          kubernetes_groups = groups
+          kubernetes_resources = [{
+            kind      = "*"
+            namespace = "*"
+            name      = "*"
+            verbs     = ["*"]
+          }]
+        }
+      }
+    }
+  }
+
+  teleport_agent_resources = join("---\n", concat([
     yamlencode({
       kind    = "role"
       version = "v7"
@@ -59,7 +89,7 @@ locals {
       kind     = "bot"
       version  = "v1"
       metadata = { name = local.agent_name }
-      spec     = { roles = [local.agent_name] }
+      spec     = { roles = concat([local.agent_name], [for r in local.agent_kube_roles : r.metadata.name]) }
     }),
     yamlencode({
       kind    = "workload_identity"
@@ -89,5 +119,6 @@ locals {
         }
       }
     }),
-  ])
+    ], [for r in local.agent_kube_roles : yamlencode(r)]
+  ))
 }
