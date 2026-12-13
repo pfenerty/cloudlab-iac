@@ -181,7 +181,9 @@ so agent's branches and uncommitted work survive between sessions. Only your
 checkouts' paths and remotes cross over, never their files: a shared checkout
 would let agent plant hooks that later run as you, with your key. The App has
 to be installed on every repo involved, includes included (`common` is
-pfenerty/planning).
+pfenerty/planning). An include that isn't a git checkout on your side is
+skipped with a warning. Flox still activates, because `manifest.lock` holds
+each include's manifest, but the hooks below lose common's dispatcher.
 
 agent's global git hooks match yours: `~/.config/git/hooks` stubs that hand
 off to `~/code/common/bin/git-hook-dispatch` (bd-sync, then the repo's
