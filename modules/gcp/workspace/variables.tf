@@ -154,3 +154,17 @@ variable "agent_kubernetes" {
   default     = {}
   description = "Kubernetes clusters the agent user reaches through Teleport: Teleport kube cluster name => the Kubernetes groups agent acts as there (RBAC in the cluster decides what those may do). Each cluster's kube agent must carry the label cluster=<name>. tbot keeps a short-lived kubeconfig for them in /run/devbox-agent/kube, readable by agent alone, and agent's login shells export KUBECONFIG. {}: no cluster access."
 }
+
+# renovate: datasource=github-releases depName=kubernetes/kubernetes extractVersion=^v(?<version>.+)$
+variable "kubectl_version" {
+  type        = string
+  default     = "1.37.4"
+  description = "kubectl installed system-wide when agent_kubernetes is set, so agent sessions have it without a repo's Flox environment. Keep it within one minor version of the clusters."
+}
+
+# renovate: datasource=github-releases depName=tektoncd/cli extractVersion=^v(?<version>.+)$
+variable "tkn_version" {
+  type        = string
+  default     = "0.47.1"
+  description = "Tekton CLI installed system-wide when agent_kubernetes is set, for reading PipelineRun and TaskRun logs."
+}

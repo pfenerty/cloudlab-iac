@@ -136,6 +136,8 @@ resource "google_compute_instance_template" "this" {
         kube_dir          = local.agent_kube_dir
       })
       agent_kubeconfig = length(var.agent_kubernetes) > 0 ? "${local.agent_kube_dir}/kubeconfig.yaml" : ""
+      kubectl_version  = var.kubectl_version
+      tkn_version      = var.tkn_version
     })
   }
 

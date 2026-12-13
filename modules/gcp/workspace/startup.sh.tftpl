@@ -265,6 +265,35 @@ if [ "$(id -u)" = 2001 ]; then
 fi
 PROFILE
 
+%{ if agent_kubeconfig != "" ~}
+# kubectl and tkn for everyone, in /usr/local/bin, so agent's sessions have
+# them without a repo's Flox environment (devbox-agent's PATH is only
+# /usr/local/bin:/usr/bin:/bin). Checksums come from the same release. A
+# failed download warns and leaves boot going: agent just lacks the tool.
+case "$(uname -m)" in
+  aarch64) k8s_arch=arm64 tkn_arch=aarch64 ;;
+  *) k8s_arch=amd64 tkn_arch=x86_64 ;;
+esac
+if ! kubectl version --client 2>/dev/null | grep -qx 'Client Version: v${kubectl_version}'; then
+  base="https://dl.k8s.io/release/v${kubectl_version}/bin/linux/$k8s_arch"
+  curl -fsSL --retry 10 --retry-all-errors -o /tmp/kubectl "$base/kubectl" &&
+    echo "$(curl -fsSL --retry 10 "$base/kubectl.sha256")  /tmp/kubectl" | sha256sum -c --quiet &&
+    install -m 0755 /tmp/kubectl /usr/local/bin/kubectl ||
+    echo "devbox: couldn't install kubectl ${kubectl_version}" >&2
+  rm -f /tmp/kubectl
+fi
+if ! tkn version --component client 2>/dev/null | grep -qx '${tkn_version}'; then
+  base="https://github.com/tektoncd/cli/releases/download/v${tkn_version}"
+  tarball="tkn_${tkn_version}_Linux_$tkn_arch.tar.gz"
+  (cd /tmp &&
+    curl -fsSL --retry 10 --retry-all-errors -o "$tarball" "$base/$tarball" &&
+    curl -fsSL --retry 10 "$base/checksums.txt" | grep " $tarball\$" | sha256sum -c --quiet &&
+    tar -xzf "$tarball" tkn && install -m 0755 tkn /usr/local/bin/tkn) ||
+    echo "devbox: couldn't install tkn ${tkn_version}" >&2
+  rm -f "/tmp/$tarball" /tmp/tkn
+fi
+%{ endif ~}
+
 # --- Docker -----------------------------------------------------------------
 # Rootful and privileged-capable: Talos-in-Docker dev clusters need both, and
 # br_netfilter for Kubernetes networking.

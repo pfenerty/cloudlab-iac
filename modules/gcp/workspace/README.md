@@ -256,8 +256,9 @@ but not Secrets, exec or create. Agents re-run pipelines through
 Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
 as the GitHub App, so only what the repository defines runs.
 
-kubectl and tkn come from the repos' Flox environments (ocidex, homelab), not
-the image. After changing `agent_kubernetes`, apply the roles with
+With `agent_kubernetes` set, the boot script installs kubectl and tkn in
+`/usr/local/bin` (`kubectl_version`, `tkn_version`), so `devbox-agent kubectl ...`
+works without a repo's Flox environment. After changing `agent_kubernetes`, apply the roles with
 `tofu output -raw workspace_teleport_agent_resources | tctl create -f`, then
 `devbox down && devbox up` for the new tbot config.
 
