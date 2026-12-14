@@ -176,15 +176,24 @@ PRs get merged (below).
 2. Start an agent on a repo you have checked out:
 
    ```sh
-   devbox-agent -C ~/code/ocidex          # Claude Code as an agent user, on ocidex
-   devbox-agent -C ~/code/ocidex bash     # or a shell there
+   devbox-agent -C ~/code/ocidex                 # Claude Code on ocidex, as its identity (ci-debug)
+   devbox-agent -C ~/code/homelab                # on homelab, as homelab
+   devbox-agent --as ci-debug -C ~/code/homelab  # another identity, on purpose
+   devbox-agent -C ~/code/ocidex bash            # a shell instead of Claude
+   devbox-agent --list                           # the identities and their repos
    ```
 
 3. Review what it pushes: branches and PRs from the GitHub App's bot. You
    merge.
 
-`devbox-agent` runs as the default identity (`agent_default_identity`). Its
-user is listed, with the others, in `/etc/devbox/agent-identities`.
+Which identity runs: `--as NAME` if given. Otherwise `-C` takes the identity
+whose `repos` include the checkout's origin (`OWNER/REPO`), and refuses a
+repo that's no identity's, listing them, so a session never lands on an
+identity by accident. Without `-C` (a plain shell or command), it's
+`agent_default_identity`. The identities and their repos are in
+`/etc/devbox/agent-identities` and `/etc/devbox/agent-repos`. Each identity
+keeps its own clones, in its own home: the same repo checked out by two
+identities is two clones.
 
 `devbox-agent -C DIR` gives the agent user its own clone of your checkout at
 the same path under its home (`~/code/ocidex` →
@@ -209,8 +218,8 @@ hand off to `~/code/common/bin/git-hook-dispatch` (bd-sync, then the repo's
 Other forms:
 
 ```sh
-devbox-agent               # a login shell as the agent user, in its home
-devbox-agent CMD...        # CMD as the agent user, in its home
+devbox-agent [--as NAME]           # a login shell as an agent user, in its home
+devbox-agent [--as NAME] CMD...    # CMD as an agent user, in its home
 ```
 
 `devbox-agent` is `sudo -u agent-<name>` with a fresh environment: nothing of

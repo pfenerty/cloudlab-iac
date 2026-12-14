@@ -96,15 +96,24 @@ systemctl daemon-reload
 systemctl enable devbox-agent-firewall.service
 systemctl restart devbox-agent-firewall.service
 
-# The identities, for devbox-agent: NAME USER UID per line, and the default.
+# The identities, for devbox-agent: NAME USER UID per line; the repositories
+# each is the default for, OWNER/REPO NAME per line (lowercase); and the
+# default for everything else.
 mkdir -p /etc/devbox
 cat > /etc/devbox/agent-identities <<'IDENTITIES'
 %{ for a in agents ~}
 ${a.name} ${a.user} ${a.uid}
 %{ endfor ~}
 IDENTITIES
+cat > /etc/devbox/agent-repos <<'REPOS'
+%{ for a in agents ~}
+%{ for r in a.repos ~}
+${lower(r)} ${a.name}
+%{ endfor ~}
+%{ endfor ~}
+REPOS
 echo ${default_agent} > /etc/devbox/agent-default
-chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-default
+chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-repos /etc/devbox/agent-default
 
 # dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as an agent
 # user, with a fresh login environment, or `devbox-agent -C ~/code/REPO` for

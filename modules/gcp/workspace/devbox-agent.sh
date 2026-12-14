@@ -1,15 +1,19 @@
 #!/bin/bash
 # devbox-agent: run things as an agent user, never as you.
 #
-#   devbox-agent                   a login shell as the agent user, in its home
-#   devbox-agent CMD...            CMD as the agent user, in its home
-#   devbox-agent -C DIR [CMD...]   CMD (default: claude) in the agent user's own
-#                                  clone of your checkout DIR, inside its Flox
-#                                  environment
+#   devbox-agent [--as NAME]                   a login shell as an agent user, in its home
+#   devbox-agent [--as NAME] CMD...            CMD as an agent user, in its home
+#   devbox-agent [--as NAME] -C DIR [CMD...]   CMD (default: claude) in the agent
+#                                              user's own clone of your checkout
+#                                              DIR, inside its Flox environment
+#   devbox-agent --list                        the identities, and the repos each
+#                                              is the default for
 #
 # The agent user is agent-<identity>, one per agent identity
-# (/etc/devbox/agent-identities); this runs as the default one
-# (/etc/devbox/agent-default).
+# (/etc/devbox/agent-identities). --as picks the identity. Otherwise -C runs as
+# the identity whose default repos (/etc/devbox/agent-repos) include the
+# checkout's origin, and refuses a repo that's no identity's; without -C, it
+# runs as the default identity (/etc/devbox/agent-default).
 #
 # -C mirrors your checkout into the agent user's home at the same path
 # (~/code/ocidex becomes /home/agent-<identity>/code/ocidex), cloned from the
@@ -27,13 +31,47 @@
 # any that hold newlines.
 set -euo pipefail
 
-identity=$(cat /etc/devbox/agent-default)
-agent_user=$(awk -v n="$identity" '$1 == n { print $2 }' /etc/devbox/agent-identities)
-if [ -z "$agent_user" ]; then
-  echo "devbox-agent: no agent identity $identity in /etc/devbox/agent-identities" >&2
-  exit 2
-fi
-agent_home=$(getent passwd "$agent_user" | cut -d: -f6)
+identities=/etc/devbox/agent-identities
+repos=/etc/devbox/agent-repos
+
+list_identities() {
+  local name user
+  while read -r name user _; do
+    printf '  %-12s %-20s %s\n' "$name" "$user" \
+      "$(awk -v n="$name" '$2 == n { printf "%s%s", s, $1; s = " " }' "$repos" 2>/dev/null)"
+  done <"$identities"
+}
+
+# --as NAME (or --as=NAME), before anything else.
+identity=""
+case ${1:-} in
+  --list)
+    echo "Agent identities (name, user, default repos; the default is $(cat /etc/devbox/agent-default)):"
+    list_identities
+    exit 0
+    ;;
+  --as)
+    [ $# -ge 2 ] || { echo "usage: devbox-agent --as NAME ..." >&2; exit 2; }
+    identity=$2
+    shift 2
+    ;;
+  --as=*)
+    identity=${1#--as=}
+    shift
+    ;;
+esac
+
+# set_identity NAME: the agent user and home for identity NAME.
+set_identity() {
+  agent_user=$(awk -v n="$1" '$1 == n { print $2 }' "$identities")
+  if [ -z "$agent_user" ]; then
+    echo "devbox-agent: no agent identity $1. The identities:" >&2
+    list_identities >&2
+    exit 2
+  fi
+  agent_home=$(getent passwd "$agent_user" | cut -d: -f6)
+  identity=$1
+}
 
 run_as_agent() {
   cd /
@@ -44,6 +82,7 @@ run_as_agent() {
 }
 
 if [ "${1:-}" != -C ]; then
+  set_identity "${identity:-$(cat /etc/devbox/agent-default)}"
   [ $# -gt 0 ] || set -- bash -l
   run_as_agent "$@"
 fi
@@ -77,6 +116,19 @@ checkout() {
 
 main=$(checkout "$dir") || exit 1
 IFS=$'\t' read -r main_top main_rel main_url <<<"$main"
+
+# The identity: --as, else the one whose default repos include the origin.
+if [ -z "$identity" ]; then
+  repo=$(sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)$#\1#p' <<<"$main_url" | sed -E 's#\.git$##' | tr '[:upper:]' '[:lower:]')
+  identity=$(awk -v r="$repo" '$1 == r { print $2 }' "$repos" 2>/dev/null)
+  if [ -z "$identity" ]; then
+    echo "devbox-agent: ${repo:-$main_url} isn't any agent identity's default repo. Pick one with --as NAME:" >&2
+    list_identities >&2
+    exit 2
+  fi
+fi
+set_identity "$identity"
+echo "devbox-agent: running as $agent_user (identity $identity)" >&2
 
 # The checkouts the Flox environment includes by path (`{ dir = "..." }`,
 # relative to the repo), and theirs in turn, as REL URL pairs.

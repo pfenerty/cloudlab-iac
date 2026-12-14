@@ -28,6 +28,7 @@ locals {
       kube_dir    = "/run/devbox-agent-${name}/kube"
       kubeconfig  = length(i.kubernetes) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
       kubernetes  = i.kubernetes
+      repos       = i.repos
       spiffe_path = var.agent_identity.identities[name].spiffe_path
       jwt_path    = var.agent_identity.identities[name].jwt_path
     }
