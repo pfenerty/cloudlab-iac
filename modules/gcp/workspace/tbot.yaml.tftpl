@@ -20,6 +20,20 @@ services:
       path: ${jwt_dir}
       readers:
         - user: ${user}
+%{ if github_audience != "" ~}
+  # The same identity, for Octo STS (GitHub tokens): its audience is Octo
+  # STS's domain, so a token for one can't be replayed at the other.
+  - type: workload-identity-jwt
+    selector:
+      name: ${workload_identity}
+    audiences:
+      - ${github_audience}
+    destination:
+      type: directory
+      path: ${github_dir}
+      readers:
+        - user: ${user}
+%{ endif ~}
 %{ if length(kube_clusters) > 0 ~}
   # A kubeconfig for the identity's clusters, with certificates tbot renews
   # (no exec plugin, so kubectl needs nothing but the file).

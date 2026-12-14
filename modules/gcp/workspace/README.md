@@ -230,7 +230,7 @@ in place on every boot.
 |---|---|---|
 | Teleport | bot `devbox-agent-<name>` | Its own tbot (root, `devbox-agent-<name>-tbot`) joins with the VM's GCP identity. Its role can only fetch its workload identity, plus its Kubernetes roles: no logins or nodes |
 | Google Cloud | `devbox-agent-<name>@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent/<name>`) in `/run/devbox-agent-<name>/creds`, readable by `agent-<name>` alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
-| GitHub | the GitHub App's bot (`APP-SLUG[bot]`) | 1-hour installation tokens from root's `devbox-github-mint`. See [GitHub for agents](#github-for-agents) |
+| GitHub | the GitHub App's bot (`APP-SLUG[bot]`), limited to the identity's trust policy | 1-hour installation tokens from Octo STS for its JWT-SVID. See [GitHub for agents](#github-for-agents) |
 | Kubernetes | the identity's `kubernetes` groups, e.g. `teleport:ci-debug` on homelab | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; its login shells export `KUBECONFIG`. See [Kubernetes for agents](#kubernetes-for-agents) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
@@ -269,56 +269,48 @@ After changing the Teleport half, apply the Teleport root
 
 ### GitHub for agents
 
-Teleport's GitHub integration needs GitHub Enterprise Cloud, so agents use a
-GitHub App of their own instead (`agent_github_app`). The app reaches only the
-repos it's installed on. agent gets 1-hour tokens, never the app's key:
+Teleport's GitHub integration needs GitHub Enterprise Cloud, so agents get
+GitHub tokens from Octo STS instead (`agent_github`,
+[`modules/gcp/octo-sts`](../octo-sts)). Nothing on the VM holds a GitHub key
+or token that outlives an hour:
 
-- The app's private key is in Secret Manager (`agent-github-app-key`),
-  readable only as the VM's own service account (`devbox@`). On the VM that
-  means root: agent is firewalled off the metadata server.
-- Root's `devbox-github-mint OWNER` signs a 9-minute app JWT with the key
-  and trades it for an installation token for OWNER's installation. agent
-  may run that one command through sudo (`/etc/sudoers.d/80-devbox-agent-github`)
-  and nothing else.
-- agent's `devbox-github-token [OWNER]` calls it and caches each token for
-  50 minutes in `/run/user/<uid>`.
-- agent's git uses it through a credential helper, picking the installation
-  by the repo's owner. `git@github.com:` remotes are rewritten to HTTPS.
-- agent's `gh` is a wrapper that does the same for the checkout's `origin`,
-  or `default_owner` outside one. Commands that name another owner's repo
-  (`gh -R other/repo`) get the wrong installation's token.
+- Each identity's tbot keeps a second JWT-SVID, with Octo STS's domain as
+  audience, in `/run/devbox-agent-<name>/github` (that user alone).
+- `devbox-github-token [OWNER]` (agent users' PATH) presents it to Octo STS
+  as identity `<name>`, scope OWNER. Octo STS reads the trust policy
+  `OWNER/.github/.github/chainguard/<name>.sts.yaml`, checks the JWT's issuer
+  and subject against it, and returns a 1-hour token of the cloudlab-agents
+  App limited to the policy's repositories and permissions. Cached for 50
+  minutes in `/run/user/<uid>`.
+- The policies come from each identity's `github` grants in the root's
+  `agent_identities`, written by `github.tf`. A grant the App itself lacks
+  fails at the exchange, so the App's permissions are the ceiling.
+- Agent users' git uses it through a credential helper, picking the owner by
+  the repo's path. `git@github.com:` remotes are rewritten to HTTPS.
+- Their `gh` is a wrapper that does the same for the checkout's `origin`, or
+  `default_owner` outside one. Commands that name another owner's repo
+  (`gh -R other/repo`) get the wrong owner's token.
+- A repo outside the identity's policy fails with Octo STS's refusal, from
+  `devbox-github-token`.
 
 dev's own `gh` and forwarded ssh-agent are unaffected.
 
-Set it up once:
-
-1. Create a GitHub App under your account (Settings, Developer settings,
-   GitHub Apps). No webhook. Repository permissions: Contents read and
-   write, Pull requests read and write, Metadata read. Add Workflows read
-   and write if agents may change `.github/workflows`.
-2. Install it on the repos agents may touch, under each owner (your account,
-   `tektonic-ci`).
-3. Generate a private key and store it:
-   `gcloud secrets versions add agent-github-app-key --project pfenerty-cloudlab --data-file=PATH.pem`,
-   then delete the downloaded file.
-4. Set `agent_github_app = { client_id = "Iv23...", default_owner = "..." }`
-   on `module.workspace`, apply, and `devbox down && devbox up`.
-
 The App can push branches and open PRs, but its PRs merge only with your
 approval. The root's `github.tf` adds a `CODEOWNERS` naming only you
-(`agent_github_app.reviewer`) and a `humans-merge` ruleset on each public
-repo it can reach: PRs into the default branch need a code-owner approval,
-given again after any later push. Apps can't be code owners, so the App
-can't approve anything. agent's `gh pr create` requests your review unless
-it names a reviewer, `gh pr merge` is refused, and agent's Claude is told
-the same at session start. Your own PRs (and Renovate's, whose token is
-yours) merge through the admin bypass, since GitHub doesn't let you approve
-your own. Private repos can't have rulesets on GitHub Free, so keep the
-App's installation to the repos agents need.
+(`agent_github.reviewer`) and a `humans-merge` ruleset on each public repo
+it can reach, the policy repo included: PRs into the default branch need a
+code-owner approval, given again after any later push. Apps can't be code
+owners, so the App can't approve anything. Agents' `gh pr create` requests
+your review unless it names a reviewer, `gh pr merge` is refused, and their
+Claude is told the same at session start. Your own PRs (and Renovate's,
+whose token is yours) merge through the admin bypass, since GitHub doesn't
+let you approve your own. Private repos can't have rulesets on GitHub Free:
+an identity granted one could push to its default branch, so grant private
+repos sparingly.
 
-agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
-`ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
-`devbox-github-mint --identity`.
+Agents' commits are authored as the App's bot (`APP-SLUG[bot]`,
+`ID+APP-SLUG[bot]@users.noreply.github.com`), its ID looked up at boot from
+GitHub's public API.
 
 ### Docker for agents
 

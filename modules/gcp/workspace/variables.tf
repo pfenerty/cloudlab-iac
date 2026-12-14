@@ -182,15 +182,22 @@ variable "dev_git" {
   description = "dev's git identity: name, email, and the SSH public key commits and tags are signed with (an `ssh-ed25519 ...` line). The private key stays on your Mac; git on the box signs through the ssh-agent Rex or `ssh -A` forwards. null: leave dev's git config alone."
 }
 
-variable "agent_github_app" {
+variable "agent_github" {
   type = object({
-    client_id     = string
+    # The GitHub App Octo STS mints tokens with: its slug, for the bot's
+    # commit identity (APP-SLUG[bot]).
+    app_slug = string
+    # Octo STS (modules/gcp/octo-sts): its base URL, and the audience the
+    # agents' JWTs for it carry (its domain).
+    sts_url      = string
+    sts_audience = string
+    # The owner whose token gh uses outside a GitHub checkout.
     default_owner = string
-    # The person whose approval agents' PRs need: agent's gh adds them as
-    # reviewer on `gh pr create`, refuses `gh pr merge`, and agent's Claude
+    # The person whose approval agents' PRs need: agents' gh adds them as
+    # reviewer on `gh pr create`, refuses `gh pr merge`, and agents' Claude
     # is told so. null: none of that.
     reviewer = optional(string)
   })
   default     = null
-  description = "The GitHub App the agent users push and open PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: agent users get tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. The root's github.tf keeps it off those repos' default branches. null: no GitHub access for agents."
+  description = "How agent users reach GitHub: through Octo STS, which trades each identity's Teleport JWT-SVID for a 1-hour installation token of the App, limited to what that identity's trust policy grants (the root's github.tf writes the policies). Nothing on the VM holds a GitHub key. git and gh ask for a token for the repo's owner. The root's github.tf keeps the App off those repos' default branches. null: no GitHub access for agents."
 }

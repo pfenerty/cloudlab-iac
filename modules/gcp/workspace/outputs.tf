@@ -45,8 +45,3 @@ output "service_account_email" {
   description = "The VM's service account, which the Teleport join token admits."
   value       = google_service_account.this.email
 }
-
-output "github_app_key_secret" {
-  description = "The secret to put the agents' GitHub App private key in, or null without agent_github_app."
-  value       = try(google_secret_manager_secret.github_app_key[0].secret_id, null)
-}
