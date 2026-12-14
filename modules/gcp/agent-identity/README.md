@@ -29,10 +29,9 @@ gcloud / SDK as agent --JWT--> Google STS (this pool trusts Teleport's issuer)
   state.
 - STS, IAM, IAM Credentials and Secret Manager enabled on the project.
 
-The Teleport half lives in `modules/gcp/workspace`: the bot, its role, the
-workload identity and the bot's GCP join token
-(`tofu output -raw workspace_teleport_agent_resources | tctl create -f`), and
-tbot on the VM.
+The Teleport half: the bot, its role, the workload identity and the bot's GCP
+join token are resources in the Teleport root ([`teleport/`](../../teleport)),
+named by `modules/gcp/workspace`, which also runs tbot on the VM.
 
 ## Granting access
 

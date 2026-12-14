@@ -61,6 +61,10 @@ tofu init -backend-config=backend.hcl
 tofu plan -out=tfplan && tofu apply tfplan
 ```
 
+Teleport's own resources (roles, bots, workload identities, join tokens) are a
+second root, [`teleport/`](teleport), applied after this one with your Teleport
+login. See its README.
+
 DNS for `pfenerty.dev` is on Cloudflare. `teleport.pfenerty.dev` and
 `*.teleport.pfenerty.dev` are DNS-only (grey-cloud) A records pointing at the
 `teleport_public_ip` output.

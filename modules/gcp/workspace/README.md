@@ -244,8 +244,8 @@ pbpaste | gcloud secrets versions add agent-anthropic-api-key --project pfenerty
 A new subscription token reaches new agent shells within an hour (or at once
 on a new VM). A new API key reaches Claude Code within 5 minutes.
 
-After changing the Teleport half, apply it with
-`tofu output -raw workspace_teleport_agent_resources | tctl create -f`.
+After changing the Teleport half, apply the Teleport root
+([`teleport/`](../../../teleport)) after the main one.
 
 ### GitHub for agent
 
@@ -337,22 +337,19 @@ Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
 as the GitHub App, so only what the repository defines runs.
 
 kubectl and tkn come from the repo's Flox environment (`devbox-agent -C`),
-not the image. After changing `agent_kubernetes`, apply the roles with
-`tofu output -raw workspace_teleport_agent_resources | tctl create -f`, then
+not the image. After changing `agent_kubernetes`, apply the main root, then the Teleport
+root ([`teleport/`](../../../teleport)) for the roles, then
 `devbox down && devbox up` for the new tbot config.
 
-The clusters themselves join through `teleport-kube.tf` at the root
-(`teleport_kube_resources`).
+The clusters themselves join through the Teleport root's `kube.tf`.
 
 ## Joining Teleport
 
 The node uses the GCP join method. It presents its Google-signed identity
 token, and the proxy admits it if the token names this project, this zone and
-this service account. Nothing secret is stored on the VM. Create the token once:
-
-```sh
-tofu output -raw workspace_teleport_token | tctl create -f
-```
+this service account. Nothing secret is stored on the VM. The token (and every
+other Teleport resource this module names) is created by the Teleport root,
+[`teleport/`](../../../teleport), from this module's `teleport` output.
 
 The node is labelled `env=dev`, `kind=persistent`. The Teleport `access` role
 needs the `dev` login (`tctl users update <you> --set-logins=<you>,dev`).

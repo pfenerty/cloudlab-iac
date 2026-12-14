@@ -6,6 +6,7 @@
 # terraform_validate hook does.
 **/.terraform.lock.hcl
 !/.terraform.lock.hcl
+!/teleport/.terraform.lock.hcl
 
 # .tfstate files
 *.tfstate
@@ -53,6 +54,7 @@ karpenter-worker.yaml
 # Partial backend settings for the live environment at the root. They name the
 # state bucket, which carries the account ID.
 /backend.hcl
+/teleport/backend.hcl
 
 .DS_Store
 .tokensave
