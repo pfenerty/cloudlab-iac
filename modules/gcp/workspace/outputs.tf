@@ -1,6 +1,15 @@
-output "teleport_join_token" {
-  description = "The Teleport GCP join token resource for this VM, as YAML. Apply it once with `tctl create -f`. Not a secret."
-  value       = local.teleport_join_token
+output "teleport" {
+  description = "What the Teleport root (teleport/) needs to create this workspace's Teleport resources: the VM's GCP identity, which its node and agent join tokens admit, the names this module's boot config uses, and the agent's SPIFFE path and Kubernetes clusters. Not secret."
+  value = {
+    project_id       = var.project_id
+    zone             = local.zone
+    service_account  = google_service_account.this.email
+    node_token_name  = local.join_token_name
+    agent_name       = local.agent_name
+    agent_token_name = local.agent_token_name
+    agent_spiffe_id  = var.agent_identity.spiffe_path
+    agent_kubernetes = var.agent_kubernetes
+  }
 }
 
 output "instance_template" {
@@ -26,11 +35,6 @@ output "data_disk" {
 output "service_account_email" {
   description = "The VM's service account, which the Teleport join token admits."
   value       = google_service_account.this.email
-}
-
-output "teleport_agent_resources" {
-  description = "The agent's Teleport role, bot, workload identity and bot join token, as YAML. Apply with `tctl create -f`. Not secret."
-  value       = local.teleport_agent_resources
 }
 
 output "github_app_key_secret" {
