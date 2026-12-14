@@ -1,15 +1,12 @@
 # A Google Cloud identity for coding agents, with no key anywhere.
 #
-# Teleport issues the agent a short-lived JWT (a SPIFFE JWT-SVID, through tbot
-# on the dev workspace). Google trusts Teleport as an OIDC issuer through a
-# Workload Identity pool, exchanges that JWT for a federated token, and lets
-# exactly that SPIFFE ID impersonate the agent's own service account. So the
-# agent acts in Google Cloud as itself, never as the VM (devbox@) or a person,
-# and its access ends when Teleport stops issuing it JWTs.
-
-data "google_project" "this" {
-  project_id = var.project_id
-}
+# Teleport issues each agent identity a short-lived JWT (a SPIFFE JWT-SVID,
+# through tbot on the dev workspace). Google trusts Teleport as an OIDC issuer
+# through a Workload Identity pool, exchanges that JWT for a federated token,
+# and lets exactly that SPIFFE ID impersonate the identity's own service
+# account. So each identity acts in Google Cloud as itself, never as the VM
+# (devbox@), a person or another identity, and its access ends when Teleport
+# stops issuing it JWTs.
 
 # STS does the token exchange; IAM Credentials mints the service account's
 # tokens. Left on if this module is ever destroyed.
@@ -51,45 +48,61 @@ resource "google_iam_workload_identity_pool_provider" "teleport" {
   }
 }
 
+# One service account per agent identity, each impersonable by exactly one
+# principal: that identity's SPIFFE ID.
 resource "google_service_account" "agent" {
+  for_each = local.identities
+
   project      = var.project_id
-  account_id   = var.name
-  display_name = "Coding agents on the dev workspace"
-  description  = "Impersonated only by ${local.spiffe_id}, through the Teleport workload identity pool"
+  account_id   = each.value.account_id
+  display_name = "Coding agents on the dev workspace: ${each.key}"
+  description  = "Impersonated only by ${each.value.spiffe_id}, through the Teleport workload identity pool"
 }
 
-# The one principal that may act as the service account.
 resource "google_service_account_iam_member" "agent_federation" {
-  service_account_id = google_service_account.agent.name
+  for_each = local.identities
+
+  service_account_id = google_service_account.agent[each.key].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.teleport.name}/subject/${local.spiffe_id}"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.teleport.name}/subject/${each.value.spiffe_id}"
 }
 
 locals {
-  spiffe_id     = "spiffe://${var.teleport_cluster_name}${var.spiffe_path}"
   provider_name = google_iam_workload_identity_pool_provider.teleport.name
 
-  # A credential configuration, as `gcloud iam workload-identity-pools
-  # create-cred-config` writes it. Not a secret: it says where to find the
-  # JWT and what to exchange it for. gcloud and every Google SDK read it.
-  credential_config = jsonencode({
-    universe_domain                   = "googleapis.com"
-    type                              = "external_account"
-    audience                          = "//iam.googleapis.com/${local.provider_name}"
-    subject_token_type                = "urn:ietf:params:oauth:token-type:jwt"
-    token_url                         = "https://sts.googleapis.com/v1/token"
-    service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${google_service_account.agent.email}:generateAccessToken"
-    credential_source = {
-      file   = var.jwt_path
-      format = { type = "text" }
+  identities = {
+    for name in var.identities : name => {
+      account_id  = "${var.name}-${name}"
+      spiffe_path = "${var.spiffe_prefix}/${name}"
+      spiffe_id   = "spiffe://${var.teleport_cluster_name}${var.spiffe_prefix}/${name}"
+      jwt_path    = format(var.jwt_path_format, name)
     }
-  })
+  }
+
+  # Per identity, a credential configuration, as `gcloud iam
+  # workload-identity-pools create-cred-config` writes it. Not a secret: it
+  # says where to find the JWT and what to exchange it for. gcloud and every
+  # Google SDK read it.
+  credential_configs = {
+    for name, i in local.identities : name => jsonencode({
+      universe_domain                   = "googleapis.com"
+      type                              = "external_account"
+      audience                          = "//iam.googleapis.com/${local.provider_name}"
+      subject_token_type                = "urn:ietf:params:oauth:token-type:jwt"
+      token_url                         = "https://sts.googleapis.com/v1/token"
+      service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${google_service_account.agent[name].email}:generateAccessToken"
+      credential_source = {
+        file   = i.jwt_path
+        format = { type = "text" }
+      }
+    })
+  }
 }
 
 # Secrets only agents may read: the containers, here; the values, never.
 # Each value is added by hand (gcloud secrets versions add ... --data-file=-),
-# so it never reaches Terraform state. devbox-agent@ reads each one through
-# its federated identity; nothing else is granted access here.
+# so it never reaches Terraform state. Every agent identity's service account
+# reads them through its federated identity; nothing else is granted access.
 resource "google_project_service" "secretmanager" {
   project            = var.project_id
   service            = "secretmanager.googleapis.com"
@@ -114,10 +127,15 @@ resource "google_secret_manager_secret" "agent" {
 }
 
 resource "google_secret_manager_secret_iam_member" "agent" {
-  for_each = google_secret_manager_secret.agent
+  for_each = {
+    for pair in setproduct(keys(var.secrets), var.identities) : "${pair[0]}/${pair[1]}" => {
+      secret   = pair[0]
+      identity = pair[1]
+    }
+  }
 
   project   = var.project_id
-  secret_id = each.value.secret_id
+  secret_id = google_secret_manager_secret.agent[each.value.secret].secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = google_service_account.agent.member
+  member    = google_service_account.agent[each.value.identity].member
 }

@@ -6,27 +6,29 @@
 # What it prevents is the accident, an agent session started with plain
 # `claude` that then pushes and opens PRs as you.
 #
-# As agent: tell Claude how its PRs get merged.
-%{ if reviewer != "" ~}
-if [ "$(id -u)" = 2001 ]; then
-  cat <<'JSON'
+# As an agent user (the agents group): tell Claude which identity it has, and
+# how its PRs get merged. User names are agent-<identity>: letters, digits and
+# hyphens, so they need no JSON escaping.
+if id -nG | grep -qw agents; then
+  user=$(id -un)
+  identity=$${user#agent-}
+  cat <<JSON
 {
   "hookSpecificOutput": {
     "hookEventName": "SessionStart",
-    "additionalContext": "You run as the devbox user agent and push to GitHub as the cloudlab-agents App's bot. You can't merge pull requests: default branches need an approving review from ${reviewer}. When you open a PR, request that review (gh pr create adds --reviewer ${reviewer} here if you leave it out), then stop at the PR and tell the user it's ready for them. If you push to a PR after it's approved, the approval has to be given again. Don't try to merge, bypass the rules, or push to a default branch."
+    "additionalContext": "You run as the devbox user $user, the coding agents' identity $identity: its own Google service account, its own Kubernetes access through Teleport (if it has any), and the cloudlab-agents GitHub App's bot on GitHub. Other identities have other access. If the task needs access $identity lacks, say so rather than working around it.%{ if reviewer != "" } You can't merge pull requests: default branches need an approving review from ${reviewer}. When you open a PR, request that review (gh pr create adds --reviewer ${reviewer} here if you leave it out), then stop at the PR and tell the user it's ready for them. If you push to a PR after it's approved, the approval has to be given again. Don't try to merge, bypass the rules, or push to a default branch.%{ endif }"
   }
 }
 JSON
   exit 0
 fi
-%{ endif ~}
 [ "$(id -u)" = 2000 ] || exit 0
 cat <<'JSON'
 {
   "systemMessage": "This Claude session runs as dev: it can use your forwarded SSH key, your git identity and your gh, gcloud and tsh logins. For agent work, exit and run: devbox-agent -C <your checkout>",
   "hookSpecificOutput": {
     "hookEventName": "SessionStart",
-    "additionalContext": "This session runs as the devbox user dev, which is the human user. Anything it pushes, commits, opens or authenticates is done as them: their forwarded SSH key, their git identity, their gh, gcloud and tsh logins. Coding agents are meant to run as the separate user agent, started with `devbox-agent -C <checkout>`, which pushes as the GitHub App's bot. Before any git push, PR, issue comment, credential login or other action that leaves this machine, confirm with the user that they mean to act as themselves. If the task is ordinary agent work, suggest they restart it with devbox-agent -C instead."
+    "additionalContext": "This session runs as the devbox user dev, which is the human user. Anything it pushes, commits, opens or authenticates is done as them: their forwarded SSH key, their git identity, their gh, gcloud and tsh logins. Coding agents are meant to run as a separate agent user, started with `devbox-agent -C <checkout>`, which pushes as the GitHub App's bot. Before any git push, PR, issue comment, credential login or other action that leaves this machine, confirm with the user that they mean to act as themselves. If the task is ordinary agent work, suggest they restart it with devbox-agent -C instead."
   }
 }
 JSON

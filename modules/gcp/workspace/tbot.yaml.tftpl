@@ -1,3 +1,5 @@
+# tbot for the agent identity ${identity}: joins Teleport as its bot, and
+# writes its credentials for ${user} alone.
 version: v2
 proxy_server: ${proxy_addr}
 onboarding:
@@ -6,7 +8,7 @@ onboarding:
 # On the boot disk: each new VM joins afresh.
 storage:
   type: directory
-  path: /var/lib/devbox-agent-tbot
+  path: /var/lib/devbox-agent-${identity}-tbot
 services:
   - type: workload-identity-jwt
     selector:
@@ -17,10 +19,10 @@ services:
       type: directory
       path: ${jwt_dir}
       readers:
-        - user: agent
+        - user: ${user}
 %{ if length(kube_clusters) > 0 ~}
-  # A kubeconfig for agent's clusters, with certificates tbot renews (no exec
-  # plugin, so kubectl needs nothing but the file).
+  # A kubeconfig for the identity's clusters, with certificates tbot renews
+  # (no exec plugin, so kubectl needs nothing but the file).
   - type: kubernetes/v2
     disable_exec_plugin: true
     selectors:
@@ -31,5 +33,5 @@ services:
       type: directory
       path: ${kube_dir}
       readers:
-        - user: agent
+        - user: ${user}
 %{ endif ~}

@@ -119,30 +119,38 @@ resource "google_compute_instance_template" "this" {
       })
       project_id             = var.project_id
       devbox_agent           = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+      default_agent          = var.agent_default_identity
       devbox_agent_workspace = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       claude_session_context = trimsuffix(templatefile("${path.module}/claude-session-context.sh.tftpl", {
         reviewer = coalesce(try(var.agent_github_app.reviewer, null), "")
       }), "\n")
-      github_reviewer             = coalesce(try(var.agent_github_app.reviewer, null), "")
-      dockerd_rootless            = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
-      agent_gcp_credential_config = var.agent_identity.credential_config
-      claude_auth                 = var.agent_claude_auth
-      anthropic_api_key_secret    = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
-      claude_oauth_token_secret   = coalesce(var.agent_identity.claude_oauth_token_secret, "-")
-      dev_git                     = var.dev_git
-      github_app_client_id        = try(var.agent_github_app.client_id, "")
-      github_default_owner        = try(var.agent_github_app.default_owner, "")
-      github_app_key_secret       = try(google_secret_manager_secret.github_app_key[0].secret_id, "-")
-      tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
-        proxy_addr        = var.teleport_proxy_addr
-        token_name        = local.agent_token_name
-        workload_identity = local.agent_name
-        jwt_audience      = var.agent_identity.jwt_audience
-        jwt_dir           = dirname(var.agent_identity.jwt_path)
-        kube_clusters     = keys(var.agent_kubernetes)
-        kube_dir          = local.agent_kube_dir
-      })
-      agent_kubeconfig = length(var.agent_kubernetes) > 0 ? "${local.agent_kube_dir}/kubeconfig.yaml" : ""
+      github_reviewer           = coalesce(try(var.agent_github_app.reviewer, null), "")
+      dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
+      claude_auth               = var.agent_claude_auth
+      anthropic_api_key_secret  = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
+      claude_oauth_token_secret = coalesce(var.agent_identity.claude_oauth_token_secret, "-")
+      dev_git                   = var.dev_git
+      github_app_client_id      = try(var.agent_github_app.client_id, "")
+      github_default_owner      = try(var.agent_github_app.default_owner, "")
+      github_app_key_secret     = try(google_secret_manager_secret.github_app_key[0].secret_id, "-")
+      # Each agent identity's user, its credentials' paths, and its tbot.
+      agents = [
+        for name, a in local.agents : merge(a, {
+          name              = name
+          credential_config = var.agent_identity.identities[name].credential_config
+          tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
+            identity          = name
+            user              = a.user
+            proxy_addr        = var.teleport_proxy_addr
+            token_name        = a.token_name
+            workload_identity = a.bot_name
+            jwt_audience      = var.agent_identity.jwt_audience
+            jwt_dir           = dirname(a.jwt_path)
+            kube_clusters     = keys(a.kubernetes)
+            kube_dir          = a.kube_dir
+          })
+        })
+      ]
     })
   }
 

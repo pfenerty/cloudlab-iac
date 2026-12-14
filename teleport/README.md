@@ -11,7 +11,7 @@ first, then this one.
 
 | File | What |
 |---|---|
-| `workspace.tf` | The dev workspace's node join token, and the coding agents' bot, roles, workload identity and bot join token (`modules/gcp/workspace` names them) |
+| `workspace.tf` | The dev workspace's node join token, and each agent identity's bot, roles, workload identity and bot join token (`modules/gcp/workspace` names them) |
 | `kube.tf` | Join tokens for Kubernetes clusters outside this repo (static_jwks), and the `kube-admin` role |
 | `<cluster>-jwks.json` | Those clusters' service account signing keys. Public keys only |
 | `imports.tf` | Adopts the resources first made with `tctl create -f`. Delete it after the first apply |
@@ -37,6 +37,21 @@ Two gitignored files, made once:
   at the main root's state by mistake.
 - `terraform.tfvars`: `state_bucket = "<the same bucket>"`, for reading the
   main root's outputs.
+
+## First apply
+
+`imports.tf` adopts what was made with `tctl create -f` before this root
+existed. Plan first: it should show those imports, plus the agent identities'
+resources as new. Then apply, delete `imports.tf`, and remove the single
+agent's resources from before identities, which nothing manages now:
+
+```sh
+tctl rm bot/devbox-agent
+tctl rm token/devbox-agent-gcp
+tctl rm workload_identity/devbox-agent
+tctl rm role/devbox-agent-kube-homelab
+tctl rm role/devbox-agent
+```
 
 ## Users
 

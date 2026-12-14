@@ -77,21 +77,39 @@ module "workspace" {
     reviewer      = local.agent_pr_approver
   }
 
-  # Read-only CI debugging on homelab (ci-debug RBAC in pfenerty/homelab,
-  # apps/teleport-agent). Re-runs go through Pipelines-as-Code instead.
-  agent_kubernetes = {
-    homelab = ["teleport:ci-debug"]
+  agent_identities       = local.agent_identities
+  agent_default_identity = "ci-debug"
+}
+
+# The coding agents' identities. Each is its own Linux user on the workspace
+# (agent-<name>), Teleport bot, Google service account and, through Teleport,
+# Kubernetes access; GitHub access follows. Adding one is an entry here,
+# then applying this root and the Teleport root (teleport/).
+locals {
+  agent_identities = {
+    # Debugs, re-runs and fixes CI. Read-only on homelab (ci-debug RBAC in
+    # pfenerty/homelab, apps/teleport-agent); re-runs go through
+    # Pipelines-as-Code. UID 2001 was the single agent user's, so this
+    # identity takes over its home.
+    ci-debug = {
+      uid = 2001
+      kubernetes = {
+        homelab = ["teleport:ci-debug"]
+      }
+    }
   }
 }
 
-# The coding agents' own Google Cloud identity, with no key: Teleport vouches
-# for the agent user on the workspace (a JWT from tbot), and Google trusts
-# Teleport. Grant agents access through this service account.
+# Each agent identity's own Google Cloud identity, with no key: Teleport
+# vouches for its user on the workspace (a JWT from tbot), and Google trusts
+# Teleport. Grant an identity access through its service account
+# (module.agent_identity.identities[NAME].service_account_member).
 module "agent_identity" {
   source = "./modules/gcp/agent-identity"
 
   project_id            = local.project_id
   teleport_cluster_name = module.teleport.cluster_name
+  identities            = keys(local.agent_identities)
 }
 
 # GitHub tokens for Teleport-issued identities: Octo STS checks a JWT-SVID

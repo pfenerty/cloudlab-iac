@@ -1,13 +1,13 @@
 # modules/gcp/agent-identity
 
-A Google Cloud identity for the coding agents on the dev workspace, with no
-key anywhere.
+A Google Cloud identity for each of the coding agents' identities on the dev
+workspace (`ci-debug`, `homelab`, ...), with no key anywhere.
 
 ```
-tbot (root, on the VM) --GCP join--> Teleport: bot devbox-agent
-Teleport --JWT-SVID, sub spiffe://<cluster>/devbox/agent--> /run/devbox-agent/creds/jwt_svid (agent only)
-gcloud / SDK as agent --JWT--> Google STS (this pool trusts Teleport's issuer)
-                      --federated token--> IAM Credentials: act as devbox-agent@
+tbot for <name> (root, on the VM) --GCP join--> Teleport: bot devbox-agent-<name>
+Teleport --JWT-SVID, sub spiffe://<cluster>/devbox/agent/<name>--> /run/devbox-agent-<name>/creds/jwt_svid (agent-<name> only)
+gcloud / SDK as agent-<name> --JWT--> Google STS (this pool trusts Teleport's issuer)
+                             --federated token--> IAM Credentials: act as devbox-agent-<name>@
 ```
 
 ## What it builds
@@ -17,33 +17,37 @@ gcloud / SDK as agent --JWT--> Google STS (this pool trusts Teleport's issuer)
   discovery document and keys the proxy serves publicly. It maps `sub`, the
   SPIFFE ID, to `google.subject`, and accepts only IDs in the cluster's trust
   domain.
-- The service account `devbox-agent@`, which exactly one principal may
-  impersonate: the agent's SPIFFE ID.
-- A credential configuration (output `credential_config`), which the
-  workspace writes to `/etc/devbox/agent-gcp-credentials.json` and points
-  gcloud and the SDKs at. It isn't secret.
-- Secret Manager secrets only the agent can read (`var.secrets`; by default
+- Per identity (`identities`), a service account `devbox-agent-<name>@`,
+  which exactly one principal may impersonate: that identity's SPIFFE ID,
+  `<spiffe_prefix>/<name>`.
+- Per identity, a credential configuration (`identities[name].credential_config`),
+  which the workspace writes to `/etc/devbox/agent-<name>-gcp-credentials.json`
+  and points that user's gcloud and SDKs at. It isn't secret.
+- Secret Manager secrets only the agent identities can read (`var.secrets`; by default
   `agent-anthropic-api-key` and `agent-claude-oauth-token`). Terraform creates
   the containers and the grant.
   You add each value with `gcloud secrets versions add`, so values never touch
   state.
 - STS, IAM, IAM Credentials and Secret Manager enabled on the project.
 
-The Teleport half: the bot, its role, the workload identity and the bot's GCP
-join token are resources in the Teleport root ([`teleport/`](../../teleport)),
-named by `modules/gcp/workspace`, which also runs tbot on the VM.
+The Teleport half: each identity's bot, its roles, its workload identity and
+its GCP join token are resources in the Teleport root
+([`teleport/`](../../teleport)), named by `modules/gcp/workspace`, which also
+runs a tbot per identity on the VM.
 
 ## Granting access
 
-The service account has no access of its own. Grant it what agents may do,
-against `service_account_member`. Google's audit logs name the service
-account, and the token exchange names the SPIFFE ID.
+An identity's service account has no access of its own. Grant it what that
+identity may do, against `identities[name].service_account_member`. Google's
+audit logs name the service account, and the token exchange names the SPIFFE
+ID.
 
-## Revoking it
+## Revoking an identity
 
 Any one of these is enough:
 
-- `tctl rm bot/devbox-agent`, or remove the join token: no new JWTs.
+- Remove the identity from `agent_identities` and apply both roots; in a
+  hurry, `tctl rm bot/devbox-agent-<name>`: no new JWTs.
 - Remove the `roles/iam.workloadIdentityUser` grant, or disable the
   provider: Google refuses the exchange.
 - Disable the service account.

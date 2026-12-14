@@ -2,19 +2,34 @@ locals {
   join_token_name = "${var.name}-gcp"
 }
 
-# The Teleport resources for this workspace (the node's join token, the agent
-# bot, its roles and workload identity) are created by the separate Teleport
-# root (teleport/ at the repository root), from the teleport output below.
-# This module only names them, since the VM's boot config has to agree.
-
-# The agent user's Teleport identity: a bot. tbot on the VM joins as it with
-# the same GCP join method as the node (the VM's Google identity, which the
-# agent user itself can't reach), and gets short-lived JWT-SVIDs for one
-# workload identity, which Google exchanges for the agent's service account.
-# Kubernetes access comes only from agent_kubernetes.
+# The Teleport resources for this workspace (the node's join token, and each
+# agent identity's bot, roles, workload identity and join token) are created
+# by the separate Teleport root (teleport/ at the repository root), from the
+# teleport output. This module only names them, since the VM's boot config
+# has to agree.
+#
+# Each agent identity's Teleport side is a bot of its own. Its tbot on the VM
+# (root, one unit per identity) joins as it with the same GCP join method as
+# the node: the VM's Google identity, which agent users can't reach. It keeps
+# short-lived credentials for that identity in /run/devbox-agent-<name>,
+# readable by agent-<name> alone: a JWT-SVID that Google exchanges for the
+# identity's service account, and a kubeconfig if it has Kubernetes access.
+# Separate bots keep the identities apart in Teleport too: each holds only its
+# own roles, and the audit log names it.
 locals {
-  agent_name       = "${var.name}-agent"
-  agent_token_name = "${var.name}-agent-gcp"
-  # tbot's kubeconfig for agent, in its service's runtime directory.
-  agent_kube_dir = "/run/devbox-agent/kube"
+  agents = {
+    for name, i in var.agent_identities : name => {
+      user        = "agent-${name}"
+      uid         = i.uid
+      home        = "/home/agent-${name}"
+      bot_name    = "${var.name}-agent-${name}"
+      token_name  = "${var.name}-agent-${name}-gcp"
+      run_dir     = "/run/devbox-agent-${name}"
+      kube_dir    = "/run/devbox-agent-${name}/kube"
+      kubeconfig  = length(i.kubernetes) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
+      kubernetes  = i.kubernetes
+      spiffe_path = var.agent_identity.identities[name].spiffe_path
+      jwt_path    = var.agent_identity.identities[name].jwt_path
+    }
+  }
 }
