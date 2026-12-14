@@ -1,8 +1,9 @@
 # GitHub: agents' PRs merge only with your approval, enforced by GitHub.
 #
-# Coding agents push with the cloudlab-agents GitHub App (agent_github_app on
-# module.workspace). It has Contents and Pull requests write, which also lets
-# it merge. On each public repo it can reach, a ruleset requires a pull
+# Coding agents push with the cloudlab-agents GitHub App, through Octo STS
+# (agent_github on module.workspace; per-identity trust policies at the end
+# of this file). Its tokens can have Contents and Pull requests write, which
+# also lets them merge. On each public repo it can reach, a ruleset requires a pull
 # request into the default branch, approved by a code owner, and CODEOWNERS
 # names only you. Apps can't be code owners, so only your personal account's
 # approval counts: the App can't approve Renovate's PRs, or merge its own.
@@ -117,4 +118,65 @@ resource "github_repository_ruleset" "humans_merge" {
       required_review_thread_resolution = false
     }
   }
+}
+
+# Octo STS trust policies (modules/gcp/octo-sts): one per agent identity and
+# owner, from agent_identities' github grants. Each admits that identity's
+# SPIFFE ID from Teleport's issuer, and gives its token only the listed
+# repositories and permissions, whatever the App could do. Written straight to
+# each owner's .github repository as you, so this file is where they change.
+provider "github" {
+  alias = "tektonic_ci"
+  owner = "tektonic-ci"
+}
+
+locals {
+  agent_github_owners = ["pfenerty", "tektonic-ci"]
+
+  agent_trust_policies = merge([
+    for name, i in local.agent_identities : {
+      for owner, g in try(i.github, {}) : "${owner}/${name}" => {
+        owner    = owner
+        identity = name
+        content = join("", [
+          "# Managed by cloudlab-iac (github.tf): Octo STS trust policy for the\n",
+          "# coding agents' identity ${name} on the dev workspace.\n",
+          yamlencode({
+            issuer       = "https://${local.teleport_cluster_name}/workload-identity"
+            subject      = module.agent_identity.identities[name].spiffe_id
+            repositories = g.repositories
+            permissions  = g.permissions
+          }),
+        ])
+      }
+    }
+  ]...)
+}
+
+check "agent_github_owners" {
+  assert {
+    condition     = alltrue([for p in values(local.agent_trust_policies) : contains(local.agent_github_owners, p.owner)])
+    error_message = "An agent identity grants GitHub access under an owner github.tf can't write policies for. Add a provider alias and resource for it."
+  }
+}
+
+resource "github_repository_file" "agent_trust_policy" {
+  for_each = { for p in values(local.agent_trust_policies) : p.identity => p if p.owner == "pfenerty" }
+
+  repository          = github_repository.policy.name
+  file                = ".github/chainguard/${each.key}.sts.yaml"
+  content             = each.value.content
+  commit_message      = "chore: Octo STS policy for agent identity ${each.key} (cloudlab-iac github.tf)"
+  overwrite_on_create = true
+}
+
+resource "github_repository_file" "agent_trust_policy_tektonic_ci" {
+  provider = github.tektonic_ci
+  for_each = { for p in values(local.agent_trust_policies) : p.identity => p if p.owner == "tektonic-ci" }
+
+  repository          = ".github"
+  file                = ".github/chainguard/${each.key}.sts.yaml"
+  content             = each.value.content
+  commit_message      = "chore: Octo STS policy for agent identity ${each.key} (pfenerty/cloudlab-iac github.tf)"
+  overwrite_on_create = true
 }

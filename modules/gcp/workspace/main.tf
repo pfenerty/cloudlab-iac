@@ -122,17 +122,17 @@ resource "google_compute_instance_template" "this" {
       default_agent          = var.agent_default_identity
       devbox_agent_workspace = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       claude_session_context = trimsuffix(templatefile("${path.module}/claude-session-context.sh.tftpl", {
-        reviewer = coalesce(try(var.agent_github_app.reviewer, null), "")
+        reviewer = coalesce(try(var.agent_github.reviewer, null), "")
       }), "\n")
-      github_reviewer           = coalesce(try(var.agent_github_app.reviewer, null), "")
+      github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
       dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
       claude_auth               = var.agent_claude_auth
       anthropic_api_key_secret  = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
       claude_oauth_token_secret = coalesce(var.agent_identity.claude_oauth_token_secret, "-")
       dev_git                   = var.dev_git
-      github_app_client_id      = try(var.agent_github_app.client_id, "")
-      github_default_owner      = try(var.agent_github_app.default_owner, "")
-      github_app_key_secret     = try(google_secret_manager_secret.github_app_key[0].secret_id, "-")
+      github_app_slug           = try(var.agent_github.app_slug, "")
+      github_sts_url            = try(var.agent_github.sts_url, "")
+      github_default_owner      = try(var.agent_github.default_owner, "")
       # Each agent identity's user, its credentials' paths, and its tbot.
       agents = [
         for name, a in local.agents : merge(a, {
@@ -146,6 +146,8 @@ resource "google_compute_instance_template" "this" {
             workload_identity = a.bot_name
             jwt_audience      = var.agent_identity.jwt_audience
             jwt_dir           = dirname(a.jwt_path)
+            github_audience   = try(var.agent_github.sts_audience, "")
+            github_dir        = "${a.run_dir}/github"
             kube_clusters     = keys(a.kubernetes)
             kube_dir          = a.kube_dir
           })

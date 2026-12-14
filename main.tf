@@ -69,10 +69,13 @@ module "workspace" {
     signing_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhE52ErCLPzPxXB/HSo8NjwR92Mm/vu52KZE0b4yHD9"
   }
 
-  # The agents' GitHub App (its key is in agent-github-app-key). github.tf
-  # makes its PRs need your approval; agents request it.
-  agent_github_app = {
-    client_id     = "Iv23liNP45MkyEnQbdgI"
+  # GitHub for agents: Octo STS trades each identity's Teleport JWT for a
+  # token of the cloudlab-agents App, limited to the identity's trust policy
+  # (github.tf). github.tf also makes the App's PRs need your approval.
+  agent_github = {
+    app_slug      = "cloudlab-agents"
+    sts_url       = module.octo_sts.url
+    sts_audience  = module.octo_sts.domain
     default_owner = "pfenerty"
     reviewer      = local.agent_pr_approver
   }
@@ -82,9 +85,11 @@ module "workspace" {
 }
 
 # The coding agents' identities. Each is its own Linux user on the workspace
-# (agent-<name>), Teleport bot, Google service account and, through Teleport,
-# Kubernetes access; GitHub access follows. Adding one is an entry here,
-# then applying this root and the Teleport root (teleport/).
+# (agent-<name>), Teleport bot, Google service account, Kubernetes access
+# through Teleport, and GitHub access through Octo STS: per owner, the
+# repositories and permissions its token gets (github.tf writes those as
+# trust policies; the App must have at least those permissions). Adding one
+# is an entry here, then applying this root and the Teleport root (teleport/).
 locals {
   agent_identities = {
     # Debugs, re-runs and fixes CI. Read-only on homelab (ci-debug RBAC in
@@ -95,6 +100,19 @@ locals {
       uid = 2001
       kubernetes = {
         homelab = ["teleport:ci-debug"]
+      }
+      # Pushes fixes and opens PRs on the repos whose CI it debugs, plus
+      # pfenerty/planning (~/code/common), which their Flox environments
+      # include.
+      github = {
+        pfenerty = {
+          repositories = ["ocidex", "apko-cicd", "planning"]
+          permissions  = { contents = "write", pull_requests = "write" }
+        }
+        tektonic-ci = {
+          repositories = ["core", "cache-gcs", "reporter-github"]
+          permissions  = { contents = "write", pull_requests = "write" }
+        }
       }
     }
   }
@@ -126,10 +144,4 @@ module "octo_sts" {
   # null until the App's private key is imported into the module's KMS key
   # (modules/gcp/octo-sts/README.md, Setting it up); then its numeric App ID.
   github_app = null
-}
-
-# The GitHub App key moved from the agent's secrets to the VM's (root only).
-moved {
-  from = module.agent_identity.google_secret_manager_secret.agent["agent-github-app-key"]
-  to   = module.workspace.google_secret_manager_secret.github_app_key[0]
 }
