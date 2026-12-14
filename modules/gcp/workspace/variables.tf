@@ -118,6 +118,15 @@ variable "agent_identities" {
     # `devbox-agent -C` on a checkout of one runs as this identity unless
     # told otherwise (--as). A repository is at most one identity's.
     repos = optional(list(string), [])
+    # GitHub through Octo STS, per owner: the repositories its token may
+    # change, with what permissions, and those it may only read (Contents
+    # read), such as repos its checkouts' Flox environments include. The
+    # root's github.tf writes these as trust policies <name> and <name>-read.
+    github = optional(map(object({
+      repositories = optional(list(string), [])
+      permissions  = optional(map(string), {})
+      read         = optional(list(string), [])
+    })), {})
   }))
   description = "The coding agents' identities, by name. Each is a Linux user (agent-<name>, in the agents group), a Teleport bot that tbot on the VM joins as, a workload identity with its own Google service account (modules/gcp/agent-identity), and optionally Kubernetes access through Teleport. One identity's user can't read another's credentials. An identity whose name was agent's (the user before identities) takes over /home/agent if its UID owns it."
   validation {

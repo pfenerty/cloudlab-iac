@@ -120,7 +120,7 @@ resource "github_repository_ruleset" "humans_merge" {
   }
 }
 
-# Octo STS trust policies (modules/gcp/octo-sts): one per agent identity and
+# Octo STS trust policies (modules/gcp/octo-sts): per agent identity and
 # owner, from agent_identities' github grants. Each admits that identity's
 # SPIFFE ID from Teleport's issuer, and gives its token only the listed
 # repositories and permissions, whatever the App could do. Written straight to
@@ -133,24 +133,33 @@ provider "github" {
 locals {
   agent_github_owners = ["pfenerty", "tektonic-ci"]
 
-  agent_trust_policies = merge([
-    for name, i in local.agent_identities : {
-      for owner, g in try(i.github, {}) : "${owner}/${name}" => {
-        owner    = owner
-        identity = name
-        content = join("", [
-          "# Managed by cloudlab-iac (github.tf): Octo STS trust policy for the\n",
-          "# coding agents' identity ${name} on the dev workspace.\n",
-          yamlencode({
-            issuer       = "https://${local.teleport_cluster_name}/workload-identity"
-            subject      = module.agent_identity.identities[name].spiffe_id
-            repositories = g.repositories
-            permissions  = g.permissions
-          }),
-        ])
+  # Per identity and owner, up to two policies: <name> for the repositories
+  # it may change (with its permissions), and <name>-read for those it may
+  # only read. An installation token has one set of permissions for all its
+  # repositories, hence two.
+  agent_trust_policies = merge(flatten([
+    for name, i in local.agent_identities : [
+      for owner, g in try(i.github, {}) : {
+        for policy, spec in {
+          (name)         = { repositories = try(g.repositories, []), permissions = try(g.permissions, {}) }
+          "${name}-read" = { repositories = try(g.read, []), permissions = { contents = "read" } }
+          } : "${owner}/${policy}" => {
+          owner  = owner
+          policy = policy
+          content = join("", [
+            "# Managed by cloudlab-iac (github.tf): Octo STS trust policy for the\n",
+            "# coding agents' identity ${name} on the dev workspace.\n",
+            yamlencode({
+              issuer       = "https://${local.teleport_cluster_name}/workload-identity"
+              subject      = module.agent_identity.identities[name].spiffe_id
+              repositories = spec.repositories
+              permissions  = spec.permissions
+            }),
+          ])
+        } if length(spec.repositories) > 0
       }
-    }
-  ]...)
+    ]
+  ])...)
 }
 
 check "agent_github_owners" {
@@ -161,22 +170,22 @@ check "agent_github_owners" {
 }
 
 resource "github_repository_file" "agent_trust_policy" {
-  for_each = { for p in values(local.agent_trust_policies) : p.identity => p if p.owner == "pfenerty" }
+  for_each = { for p in values(local.agent_trust_policies) : p.policy => p if p.owner == "pfenerty" }
 
   repository          = github_repository.policy.name
   file                = ".github/chainguard/${each.key}.sts.yaml"
   content             = each.value.content
-  commit_message      = "chore: Octo STS policy for agent identity ${each.key} (cloudlab-iac github.tf)"
+  commit_message      = "chore: Octo STS policy ${each.key} for the coding agents (cloudlab-iac github.tf)"
   overwrite_on_create = true
 }
 
 resource "github_repository_file" "agent_trust_policy_tektonic_ci" {
   provider = github.tektonic_ci
-  for_each = { for p in values(local.agent_trust_policies) : p.identity => p if p.owner == "tektonic-ci" }
+  for_each = { for p in values(local.agent_trust_policies) : p.policy => p if p.owner == "tektonic-ci" }
 
   repository          = ".github"
   file                = ".github/chainguard/${each.key}.sts.yaml"
   content             = each.value.content
-  commit_message      = "chore: Octo STS policy for agent identity ${each.key} (pfenerty/cloudlab-iac github.tf)"
+  commit_message      = "chore: Octo STS policy ${each.key} for the coding agents (pfenerty/cloudlab-iac github.tf)"
   overwrite_on_create = true
 }

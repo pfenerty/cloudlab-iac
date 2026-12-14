@@ -285,17 +285,22 @@ or token that outlives an hour:
 
 - Each identity's tbot keeps a second JWT-SVID, with Octo STS's domain as
   audience, in `/run/devbox-agent-<name>/github` (that user alone).
-- `devbox-github-token [OWNER]` (agent users' PATH) presents it to Octo STS
-  as identity `<name>`, scope OWNER. Octo STS reads the trust policy
-  `OWNER/.github/.github/chainguard/<name>.sts.yaml`, checks the JWT's issuer
-  and subject against it, and returns a 1-hour token of the cloudlab-agents
-  App limited to the policy's repositories and permissions. Cached for 50
-  minutes in `/run/user/<uid>`.
-- The policies come from each identity's `github` grants in the root's
-  `agent_identities`, written by `github.tf`. A grant the App itself lacks
-  fails at the exchange, so the App's permissions are the ceiling.
-- Agent users' git uses it through a credential helper, picking the owner by
-  the repo's path. `git@github.com:` remotes are rewritten to HTTPS.
+- `devbox-github-token [OWNER[/REPO]]` (agent users' PATH) presents it to
+  Octo STS with scope OWNER and a policy name. Octo STS reads the trust
+  policy `OWNER/.github/.github/chainguard/<policy>.sts.yaml`, checks the
+  JWT's issuer and subject (the identity's SPIFFE ID) against it, and
+  returns a 1-hour token of the cloudlab-agents App limited to the policy's
+  repositories and permissions. Cached for 50 minutes in `/run/user/<uid>`.
+- Each identity has up to two policies per owner, from its `github` grants
+  in the root's `agent_identities` (written by `github.tf`): `<name>`, for
+  the repos it may change, with their permissions; and `<name>-read`,
+  Contents read on the repos it may only read, such as `planning`, which
+  Flox environments include. One token has one set of permissions, hence
+  two. `/etc/devbox/agent-github-policies` says which covers each repo;
+  anything else asks for `<name>`. A grant the App itself lacks fails at the
+  exchange, so the App's permissions are the ceiling.
+- Agent users' git uses it through a credential helper, by the repo's
+  OWNER/REPO. `git@github.com:` remotes are rewritten to HTTPS.
 - Their `gh` is a wrapper that does the same for the checkout's `origin`, or
   `default_owner` outside one. Commands that name another owner's repo
   (`gh -R other/repo`) get the wrong owner's token.

@@ -19,16 +19,23 @@ locals {
 locals {
   agents = {
     for name, i in var.agent_identities : name => {
-      user        = "agent-${name}"
-      uid         = i.uid
-      home        = "/home/agent-${name}"
-      bot_name    = "${var.name}-agent-${name}"
-      token_name  = "${var.name}-agent-${name}-gcp"
-      run_dir     = "/run/devbox-agent-${name}"
-      kube_dir    = "/run/devbox-agent-${name}/kube"
-      kubeconfig  = length(i.kubernetes) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
-      kubernetes  = i.kubernetes
-      repos       = i.repos
+      user       = "agent-${name}"
+      uid        = i.uid
+      home       = "/home/agent-${name}"
+      bot_name   = "${var.name}-agent-${name}"
+      token_name = "${var.name}-agent-${name}-gcp"
+      run_dir    = "/run/devbox-agent-${name}"
+      kube_dir   = "/run/devbox-agent-${name}/kube"
+      kubeconfig = length(i.kubernetes) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
+      kubernetes = i.kubernetes
+      repos      = i.repos
+      # OWNER/REPO => the Octo STS policy whose token covers it.
+      github_policies = merge([
+        for owner, g in i.github : merge(
+          { for r in g.repositories : lower("${owner}/${r}") => name },
+          { for r in g.read : lower("${owner}/${r}") => "${name}-read" },
+        )
+      ]...)
       spiffe_path = var.agent_identity.identities[name].spiffe_path
       jwt_path    = var.agent_identity.identities[name].jwt_path
     }
