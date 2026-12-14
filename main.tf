@@ -88,8 +88,9 @@ module "workspace" {
 # (agent-<name>), Teleport bot, Google service account, Kubernetes access
 # through Teleport, and GitHub access through Octo STS: per owner, the
 # repositories and permissions its token gets (github.tf writes those as
-# trust policies; the App must have at least those permissions). Adding one
-# is an entry here, then applying this root and the Teleport root (teleport/).
+# trust policies; the App must have at least those permissions). repos are
+# the checkouts devbox-agent -C runs as it by default. Adding one is an entry
+# here, then applying this root and the Teleport root (teleport/).
 locals {
   agent_identities = {
     # Debugs, re-runs and fixes CI. Read-only on homelab (ci-debug RBAC in
@@ -101,6 +102,11 @@ locals {
       kubernetes = {
         homelab = ["teleport:ci-debug"]
       }
+      # devbox-agent -C on these runs as ci-debug.
+      repos = [
+        "pfenerty/ocidex", "pfenerty/apko-cicd",
+        "tektonic-ci/core", "tektonic-ci/cache-gcs", "tektonic-ci/reporter-github",
+      ]
       # Pushes fixes and opens PRs on the repos whose CI it debugs, plus
       # pfenerty/planning (~/code/common), which their Flox environments
       # include.

@@ -114,6 +114,10 @@ variable "agent_identities" {
     # there (RBAC in the cluster decides what those may do). Each cluster's
     # kube agent must carry the label cluster=<name>.
     kubernetes = optional(map(list(string)), {})
+    # GitHub repositories (OWNER/REPO) this identity is the default for:
+    # `devbox-agent -C` on a checkout of one runs as this identity unless
+    # told otherwise (--as). A repository is at most one identity's.
+    repos = optional(list(string), [])
   }))
   description = "The coding agents' identities, by name. Each is a Linux user (agent-<name>, in the agents group), a Teleport bot that tbot on the VM joins as, a workload identity with its own Google service account (modules/gcp/agent-identity), and optionally Kubernetes access through Teleport. One identity's user can't read another's credentials. An identity whose name was agent's (the user before identities) takes over /home/agent if its UID owns it."
   validation {
@@ -128,11 +132,19 @@ variable "agent_identities" {
     condition     = length(distinct([for i in var.agent_identities : i.uid])) == length(var.agent_identities)
     error_message = "Each agent identity needs its own UID."
   }
+  validation {
+    condition     = alltrue(flatten([for i in var.agent_identities : [for r in i.repos : can(regex("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$", r))]]))
+    error_message = "repos entries are OWNER/REPO."
+  }
+  validation {
+    condition     = length(distinct(flatten([for i in var.agent_identities : [for r in i.repos : lower(r)]]))) == length(flatten([for i in var.agent_identities : i.repos]))
+    error_message = "A repository can be the default for one agent identity only."
+  }
 }
 
 variable "agent_default_identity" {
   type        = string
-  description = "The identity devbox-agent runs as when not told otherwise. A key of agent_identities."
+  description = "The identity devbox-agent runs as for a plain shell or command (no -C), unless told otherwise (--as). A key of agent_identities."
   validation {
     condition     = contains(keys(var.agent_identities), var.agent_default_identity)
     error_message = "agent_default_identity must be one of agent_identities."
