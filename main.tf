@@ -94,6 +94,22 @@ module "agent_identity" {
   teleport_cluster_name = module.teleport.cluster_name
 }
 
+# GitHub tokens for Teleport-issued identities: Octo STS checks a JWT-SVID
+# against a policy in the owner's .github repository (github.tf writes them)
+# and returns an installation token limited to that policy.
+module "octo_sts" {
+  source = "./modules/gcp/octo-sts"
+
+  project_id      = local.project_id
+  region          = local.region
+  allowed_issuers = ["https://${local.teleport_cluster_name}/workload-identity"]
+  labels          = local.labels
+
+  # null until the App's private key is imported into the module's KMS key
+  # (modules/gcp/octo-sts/README.md, Setting it up); then its numeric App ID.
+  github_app = null
+}
+
 # The GitHub App key moved from the agent's secrets to the VM's (root only).
 moved {
   from = module.agent_identity.google_secret_manager_secret.agent["agent-github-app-key"]

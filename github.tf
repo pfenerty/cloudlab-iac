@@ -30,6 +30,7 @@ locals {
   agent_pr_approver = "pfenerty"
 
   agent_guarded_repos = toset([
+    ".github",
     "apko-cicd",
     "auto-provider-id",
     "cloudlab-iac",
@@ -44,11 +45,30 @@ locals {
   ])
 }
 
+# Octo STS's policy repository (modules/gcp/octo-sts): who may get which
+# GitHub token. Policies are owner-level files under .github/chainguard/,
+# written below as you. It's in agent_guarded_repos, so changing one any
+# other way takes your approval. Public, since rulesets need it on GitHub
+# Free; the policies name SPIFFE IDs and repositories, nothing secret.
+resource "github_repository" "policy" {
+  # checkov:skip=CKV_GIT_1:Public on purpose: rulesets need it on GitHub Free, and the policies hold nothing secret
+  # checkov:skip=CKV2_GIT_1:Protected by the humans-merge ruleset below, which checkov doesn't connect to the repository
+  name        = ".github"
+  description = "Octo STS trust policies: which Teleport-issued identities get which GitHub tokens. Managed by cloudlab-iac (github.tf)."
+  visibility  = "public"
+  auto_init   = true
+
+  has_issues   = false
+  has_projects = false
+  has_wiki     = false
+}
+
 # CODEOWNERS: you own everything, so a code-owner review means yours. It
 # lands on the default branch as you, before the ruleset (it'd need a PR
 # afterwards). Left alone if someone edits it later.
 resource "github_repository_file" "codeowners" {
-  for_each = local.agent_guarded_repos
+  for_each   = local.agent_guarded_repos
+  depends_on = [github_repository.policy]
 
   repository          = each.key
   file                = ".github/CODEOWNERS"
