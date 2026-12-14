@@ -1,13 +1,19 @@
 #!/bin/bash
-# devbox-agent: run things as the agent user, never as you.
+# devbox-agent: run things as an agent user, never as you.
 #
-#   devbox-agent                   a login shell as agent, in /home/agent
-#   devbox-agent CMD...            CMD as agent, in /home/agent
-#   devbox-agent -C DIR [CMD...]   CMD (default: claude) in agent's own clone of
-#                                  your checkout DIR, inside its Flox environment
+#   devbox-agent                   a login shell as the agent user, in its home
+#   devbox-agent CMD...            CMD as the agent user, in its home
+#   devbox-agent -C DIR [CMD...]   CMD (default: claude) in the agent user's own
+#                                  clone of your checkout DIR, inside its Flox
+#                                  environment
 #
-# -C mirrors your checkout into agent's home at the same path (~/code/ocidex
-# becomes /home/agent/code/ocidex), cloned from the same remote through the
+# The agent user is agent-<identity>, one per agent identity
+# (/etc/devbox/agent-identities); this runs as the default one
+# (/etc/devbox/agent-default).
+#
+# -C mirrors your checkout into the agent user's home at the same path
+# (~/code/ocidex becomes /home/agent-<identity>/code/ocidex), cloned from the
+# same remote through the
 # GitHub App. It also mirrors the checkouts the repo's Flox environment
 # includes by path (such as ../common), so the include resolves the same way
 # and every tool the repo declares is on agent's PATH. Clones that already
@@ -21,9 +27,17 @@
 # any that hold newlines.
 set -euo pipefail
 
+identity=$(cat /etc/devbox/agent-default)
+agent_user=$(awk -v n="$identity" '$1 == n { print $2 }' /etc/devbox/agent-identities)
+if [ -z "$agent_user" ]; then
+  echo "devbox-agent: no agent identity $identity in /etc/devbox/agent-identities" >&2
+  exit 2
+fi
+agent_home=$(getent passwd "$agent_user" | cut -d: -f6)
+
 run_as_agent() {
   cd /
-  exec sudo -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
+  exec sudo -u "$agent_user" -- env -i HOME="$agent_home" USER="$agent_user" LOGNAME="$agent_user" \
     SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin \
     TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-}" LANG="${LANG:-C.UTF-8}" \
     bash -lc 'cd ~ && exec "$@"' devbox-agent "$@"

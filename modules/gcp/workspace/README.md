@@ -125,24 +125,36 @@ rather than making an unsigned commit.
      terminal in the session uses it). Rex doesn't forward it otherwise.
    - Over SSH: `devbox ssh -A`, or plain `ssh devbox` (`ForwardAgent yes`).
 
-The agent user gets none of this: the forwarded sockets sit in dev-only
+Agent users get none of this: the forwarded sockets sit in dev-only
 directories (`/run/user/2000` for Rex, `/tmp/teleport-*` for SSH, both 0700),
-so agent can't reach your key.
+so no agent can reach your key.
 
-## Agents run as `agent`, not `dev`
+## Agents run as agent identities, not `dev`
 
-Coding agents get their own Linux user, so they can't read or use anything
-you log in to on the box: gh, gcloud, claude, tsh, the forwarded ssh-agent.
+Coding agents get Linux users of their own, one per agent identity
+(`agent_identities`): `agent-<name>`, all in the `agents` group. So they can't
+read or use anything you log in to on the box (gh, gcloud, claude, tsh, the
+forwarded ssh-agent), and one identity can't use another's credentials.
 
-| | `dev` (you) | `agent` |
+| | `dev` (you) | `agent-<name>` |
 |---|---|---|
-| UID | 2000 | 2001 |
+| UID | 2000 | the identity's `uid` (2001-2099; group `agents` is 2100) |
 | sudo | yes | no |
 | Docker | yes (rootful, privileged) | its own rootless daemon: no privileged containers |
-| The other's home | `sudo` | no (`/home/*` are 0750) |
-| GCE metadata server (the VM's Google identity) | yes | no: refused by a firewall rule for UID 2001 |
+| Other users' homes | `sudo` | no (`/home/*` are 0750) |
+| GCE metadata server (the VM's Google identity) | yes | no: refused by a firewall rule for the `agents` group |
 | Teleport node identity (`/data/teleport`) | `sudo` | no (root only) |
 | dev's Rex server | yes | no (its socket is dev's alone) |
+
+Each identity gets everything below on its own: its Teleport bot and tbot,
+its Google service account, its kubeconfig, its Docker daemon, its Claude Code
+and its clones. Adding one is an entry in `agent_identities` (a name, a UID
+that no identity has used, and optionally Kubernetes groups), then applying
+this root and the Teleport root, and `devbox down && devbox up`.
+
+Before identities there was a single user, `agent`, with UID 2001. The
+identity given UID 2001 takes over its home on the next boot
+(`/home/agent` becomes `/home/agent-<name>`).
 
 ### Claude as dev warns
 
@@ -154,7 +166,8 @@ for agent work. It's a SessionStart hook in Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`, from
 [`claude-session-context.sh.tftpl`](claude-session-context.sh.tftpl)). A
 warning, not a block: running Claude as yourself on purpose still works. As
-agent, the same hook tells Claude how its PRs get merged (below).
+an agent user, the same hook tells Claude which identity it has, and how its
+PRs get merged (below).
 
 ### Daily flow
 
@@ -163,74 +176,81 @@ agent, the same hook tells Claude how its PRs get merged (below).
 2. Start an agent on a repo you have checked out:
 
    ```sh
-   devbox-agent -C ~/code/ocidex          # Claude Code as agent, on ocidex
+   devbox-agent -C ~/code/ocidex          # Claude Code as an agent user, on ocidex
    devbox-agent -C ~/code/ocidex bash     # or a shell there
    ```
 
 3. Review what it pushes: branches and PRs from the GitHub App's bot. You
    merge.
 
-`devbox-agent -C DIR` gives agent its own clone of your checkout at the same
-path under `/home/agent` (`~/code/ocidex` → `/home/agent/code/ocidex`), from
-the same remote, through the GitHub App. It clones the checkouts the repo's
-Flox environment includes by path too (`{ dir = "../common" }`), so the
-include resolves, then runs Claude Code inside `flox activate`: every tool the
-repo declares is on agent's PATH. Tools belong in the repos' Flox
-environments, never in this boot script. Clones that exist are only fetched,
-so agent's branches and uncommitted work survive between sessions. Only your
-checkouts' paths and remotes cross over, never their files: a shared checkout
-would let agent plant hooks that later run as you, with your key. The App has
-to be installed on every repo involved, includes included (`common` is
-pfenerty/planning). An include that isn't a git checkout on your side is
-skipped with a warning. Flox still activates, because `manifest.lock` holds
-each include's manifest, but the hooks below lose common's dispatcher.
+`devbox-agent` runs as the default identity (`agent_default_identity`). Its
+user is listed, with the others, in `/etc/devbox/agent-identities`.
 
-agent's global git hooks match yours: `~/.config/git/hooks` stubs that hand
-off to `~/code/common/bin/git-hook-dispatch` (bd-sync, then the repo's
+`devbox-agent -C DIR` gives the agent user its own clone of your checkout at
+the same path under its home (`~/code/ocidex` →
+`/home/agent-<name>/code/ocidex`), from the same remote, through the GitHub
+App. It clones the checkouts the repo's Flox environment includes by path too
+(`{ dir = "../common" }`), so the include resolves, then runs Claude Code
+inside `flox activate`: every tool the repo declares is on the agent's PATH.
+Tools belong in the repos' Flox environments, never in this boot script.
+Clones that exist are only fetched, so the agent's branches and uncommitted
+work survive between sessions. Only your checkouts' paths and remotes cross
+over, never their files: a shared checkout would let an agent plant hooks
+that later run as you, with your key. The App has to be installed on every
+repo involved, includes included (`common` is pfenerty/planning). An include
+that isn't a git checkout on your side is skipped with a warning. Flox still
+activates, because `manifest.lock` holds each include's manifest, but the
+hooks below lose common's dispatcher.
+
+Agent users' global git hooks match yours: `~/.config/git/hooks` stubs that
+hand off to `~/code/common/bin/git-hook-dispatch` (bd-sync, then the repo's
 `.beads/hooks`, such as homelab's secret guard).
 
 Other forms:
 
 ```sh
-devbox-agent               # a login shell as agent, in /home/agent
-devbox-agent CMD...        # CMD as agent, in /home/agent
+devbox-agent               # a login shell as the agent user, in its home
+devbox-agent CMD...        # CMD as the agent user, in its home
 ```
 
-`devbox-agent` is `sudo -u agent` with a fresh environment: nothing of yours
-carries over but the terminal settings. agent's home is on the data disk, and
-the boot script installs Claude Code for it there. The scripts are
-[`devbox-agent.sh`](devbox-agent.sh) (yours) and
-[`devbox-agent-workspace.sh`](devbox-agent-workspace.sh) (agent's half).
+`devbox-agent` is `sudo -u agent-<name>` with a fresh environment: nothing of
+yours carries over but the terminal settings. Agent homes are on the data
+disk, and the boot script installs Claude Code for each there. The scripts
+are [`devbox-agent.sh`](devbox-agent.sh) (yours) and
+[`devbox-agent-workspace.sh`](devbox-agent-workspace.sh) (the agent's half).
 
 The metadata block matters: that token is the VM's own identity, the one
-Teleport trusts to join the node. It's a systemd unit
-(`devbox-agent-firewall`), ordered before agent's user services, so it's in
-place on every boot.
+Teleport trusts to join the node and every agent bot. It's a systemd unit
+(`devbox-agent-firewall`), ordered before the agent users' services, so it's
+in place on every boot.
 
-### agent's own identities
+### An agent identity's own identities
 
-| Service | agent is | How |
+| Service | identity `<name>` is | How |
 |---|---|---|
-| Teleport | bot `devbox-agent` | tbot (root) joins with the VM's GCP identity. Its role can only fetch its workload identity: no logins, nodes or clusters |
-| Google Cloud | `devbox-agent@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent`) in `/run/devbox-agent/creds`, readable by agent alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
-| GitHub | the GitHub App's bot (`APP-SLUG[bot]`) | 1-hour installation tokens from root's `devbox-github-mint`. See [GitHub for agent](#github-for-agent) |
-| Kubernetes | group(s) from `agent_kubernetes`, e.g. `teleport:ci-debug` on homelab | tbot keeps a kubeconfig in `/run/devbox-agent/kube`, readable by agent alone; agent's login shells export `KUBECONFIG`. See [Kubernetes for agent](#kubernetes-for-agent) |
+| Teleport | bot `devbox-agent-<name>` | Its own tbot (root, `devbox-agent-<name>-tbot`) joins with the VM's GCP identity. Its role can only fetch its workload identity, plus its Kubernetes roles: no logins or nodes |
+| Google Cloud | `devbox-agent-<name>@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent/<name>`) in `/run/devbox-agent-<name>/creds`, readable by `agent-<name>` alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
+| GitHub | the GitHub App's bot (`APP-SLUG[bot]`) | 1-hour installation tokens from root's `devbox-github-mint`. See [GitHub for agents](#github-for-agents) |
+| Kubernetes | the identity's `kubernetes` groups, e.g. `teleport:ci-debug` on homelab | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; its login shells export `KUBECONFIG`. See [Kubernetes for agents](#kubernetes-for-agents) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
-As agent, gcloud and the Google SDKs pick the identity up from
+As an agent user, gcloud and the Google SDKs pick the identity up from
 `/etc/profile.d/devbox-agent-gcp.sh`. Nothing long-lived is on the box: the
-JWT lasts an hour, and tbot renews it. tbot's own identity, in
-`/var/lib/devbox-agent-tbot`, is root's alone.
+JWT lasts an hour, and tbot renews it. Each tbot's own identity, in
+`/var/lib/devbox-agent-<name>-tbot`, is root's alone. Separate bots keep the
+identities apart in Teleport too: each holds only its own roles, and the
+audit log names it.
 
-### Claude Code for agent
+### Claude Code for agents
 
-`agent_claude_auth` picks how agent's Claude Code authenticates. Either way
-the credential is in Secret Manager, readable only as `devbox-agent@`
-(`devbox-agent-secret NAME`), and never in your home or Terraform state.
+`agent_claude_auth` picks how agent users' Claude Code authenticates. Either
+way the credential is in Secret Manager, readable only as the agent
+identities' service accounts (`devbox-agent-secret NAME`), and never in your
+home or Terraform state.
 
 | `agent_claude_auth` | Credential | Usage |
 |---|---|---|
-| `subscription` (default) | A `claude setup-token` token, in `agent-claude-oauth-token`. agent's login shells export it as `CLAUDE_CODE_OAUTH_TOKEN`, cached for an hour in `/run/user/2001` | Counts against your plan's limits, and is yours at Anthropic |
+| `subscription` (default) | A `claude setup-token` token, in `agent-claude-oauth-token`. Agent users' login shells export it as `CLAUDE_CODE_OAUTH_TOKEN`, cached for an hour in each one's `/run/user/<uid>` | Counts against your plan's limits, and is yours at Anthropic |
 | `api_key` | The Console `agents` workspace's API key, in `agent-anthropic-api-key`, through Claude Code's `apiKeyHelper` | Billed and logged in that workspace, apart from you; needs API credits |
 
 Add or rotate a value from your own terminal:
@@ -247,7 +267,7 @@ on a new VM). A new API key reaches Claude Code within 5 minutes.
 After changing the Teleport half, apply the Teleport root
 ([`teleport/`](../../../teleport)) after the main one.
 
-### GitHub for agent
+### GitHub for agents
 
 Teleport's GitHub integration needs GitHub Enterprise Cloud, so agents use a
 GitHub App of their own instead (`agent_github_app`). The app reaches only the
@@ -261,7 +281,7 @@ repos it's installed on. agent gets 1-hour tokens, never the app's key:
   may run that one command through sudo (`/etc/sudoers.d/80-devbox-agent-github`)
   and nothing else.
 - agent's `devbox-github-token [OWNER]` calls it and caches each token for
-  50 minutes in `/run/user/2001`.
+  50 minutes in `/run/user/<uid>`.
 - agent's git uses it through a credential helper, picking the installation
   by the repo's owner. `git@github.com:` remotes are rewritten to HTTPS.
 - agent's `gh` is a wrapper that does the same for the checkout's `origin`,
@@ -300,35 +320,36 @@ agent's commits are authored as the app's bot (`APP-SLUG[bot]`,
 `ID+APP-SLUG[bot]@users.noreply.github.com`), looked up at boot with
 `devbox-github-mint --identity`.
 
-### Docker for agent
+### Docker for agents
 
-agent has its own Docker daemon, rootless: Ubuntu's dockerd under
-rootlesskit, run by agent's systemd user manager
-(`devbox-agent-docker.service`), with containers in agent's user namespace.
-agent's shells set `DOCKER_HOST=unix:///run/user/2001/docker.sock`, so
-`docker`, `docker compose`, `docker buildx` and testcontainers just work.
-Images and volumes live in `/home/agent/.local/share/docker`, on the data
-disk.
+Each agent user has its own Docker daemon, rootless: Ubuntu's dockerd under
+rootlesskit, run by that user's systemd manager
+(`devbox-agent-docker.service`, which runs only for the `agents` group), with
+containers in that user's namespace. Agent shells set
+`DOCKER_HOST=unix:///run/user/<uid>/docker.sock`, so `docker`,
+`docker compose`, `docker buildx` and testcontainers just work. Images and
+volumes live in `~/.local/share/docker`, on the data disk.
 
-It can't reach yours, and yours can't reach it. Its containers get the
-network through slirp4netns, a process of agent's, so the metadata-server
-block covers them, and they can't reach services on the box's loopback.
-Privileged containers (Talos-in-Docker, `make dev-up`) don't work rootless:
-run those as yourself, or on a scratch VM. Logs:
-`sudo journalctl _UID=2001 -u devbox-agent-docker` or, as agent,
-`journalctl --user -u devbox-agent-docker`.
+It can't reach yours or another identity's, and they can't reach it. Its
+containers get the network through slirp4netns, a process of the agent
+user's, so the metadata-server block covers them, and they can't reach
+services on the box's loopback. Privileged containers (Talos-in-Docker,
+`make dev-up`) don't work rootless: run those as yourself, or on a scratch
+VM. Logs: `sudo journalctl _UID=<uid> -u devbox-agent-docker` or, as the agent
+user, `journalctl --user -u devbox-agent-docker`.
 
 `dockerd-rootless.sh` is Docker's own launcher, vendored from the release
 matching Ubuntu's `docker.io` (which ships dockerd but not the launcher).
 
-### Kubernetes for agent
+### Kubernetes for agents
 
-`agent_kubernetes` maps Teleport kube clusters to the Kubernetes groups agent
-acts as there, e.g. `{ homelab = ["teleport:ci-debug"] }`. Each cluster gets a
-bot role (`devbox-agent-kube-<cluster>`) matching its kube agent's label
-`cluster=<cluster>`, and tbot writes one kubeconfig for all of them, with
-certificates it renews. No login step, nothing long-lived, and the cluster's
-own RBAC decides what the groups can do.
+An identity's `kubernetes` maps Teleport kube clusters to the Kubernetes
+groups it acts as there, e.g. `{ homelab = ["teleport:ci-debug"] }`. Each
+cluster gets a role on the identity's bot (`devbox-agent-<name>-kube-<cluster>`)
+matching its kube agent's label `cluster=<cluster>`, and the identity's tbot
+writes one kubeconfig for all of them, with certificates it renews. No login
+step, nothing long-lived, and the cluster's own RBAC decides what the groups
+can do.
 
 On homelab, `teleport:ci-debug` (pfenerty/homelab, `apps/teleport-agent`) can
 read PipelineRuns, TaskRuns, their pods, logs and events in the CI namespaces,
@@ -337,8 +358,8 @@ Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
 as the GitHub App, so only what the repository defines runs.
 
 kubectl and tkn come from the repo's Flox environment (`devbox-agent -C`),
-not the image. After changing `agent_kubernetes`, apply the main root, then the Teleport
-root ([`teleport/`](../../../teleport)) for the roles, then
+not the image. After changing an identity's `kubernetes`, apply the main root,
+then the Teleport root ([`teleport/`](../../../teleport)) for the roles, then
 `devbox down && devbox up` for the new tbot config.
 
 The clusters themselves join through the Teleport root's `kube.tf`.

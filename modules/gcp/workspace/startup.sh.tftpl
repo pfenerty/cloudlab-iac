@@ -34,40 +34,54 @@ fi
 echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-dev
 chmod 0440 /etc/sudoers.d/90-dev
 
-# --- The agent user ---------------------------------------------------------
-# Coding agents run as agent, not dev, so they can't use anything dev logs in
-# to on this box (gh, gcloud, claude, tsh, the forwarded ssh-agent) and their
-# actions carry their own identities. No sudo, and not in the docker group
-# (rootful Docker is root in all but name). dev starts agent sessions with
-# devbox-agent, below.
-if ! id agent >/dev/null 2>&1; then
-  useradd --uid 2001 --create-home --home-dir /home/agent --shell /bin/bash agent
+# --- The agent users -------------------------------------------------------
+# Coding agents run as agent-<identity> (var.agent_identities), never as dev,
+# so they can't use anything dev logs in to on this box (gh, gcloud, claude,
+# tsh, the forwarded ssh-agent), and each identity's actions carry its own
+# identities. No sudo, and not in the docker group (rootful Docker is root in
+# all but name). All of them are in the agents group, which the rules below
+# key on. dev starts agent sessions with devbox-agent, below.
+getent group agents >/dev/null || groupadd --gid 2100 agents
+# Before identities there was one user, agent, with UID 2001. The identity
+# that now has that UID takes over its home.
+%{ for a in agents ~}
+if [ ! -e ${a.home} ] && [ -d /home/agent ] && [ "$(stat -c %u /home/agent)" = ${a.uid} ]; then
+  mv /home/agent ${a.home}
 fi
+if ! id ${a.user} >/dev/null 2>&1; then
+  useradd --uid ${a.uid} --create-home --home-dir ${a.home} --shell /bin/bash \
+    --groups agents ${a.user}
+fi
+chmod 0750 ${a.home}
+%{ endfor ~}
 # Each home readable by its owner only, and the node's Teleport identity by
 # root only. Enforced on every boot, since the disk outlives any one VM.
-chmod 0750 /home/dev /home/agent
+chmod 0750 /home/dev
 chmod 0700 /data/teleport
 
-# agent mustn't reach the metadata server: its token is the VM's own Google
-# identity (devbox@), which is also what Teleport's GCP join trusts. A unit
-# rather than a one-off rule, so it is in place before agent's user services
-# start on any later boot of this VM.
+# Agents mustn't reach the metadata server: its token is the VM's own Google
+# identity (devbox@), which is also what Teleport's GCP join trusts. One rule
+# for the agents group, which covers every agent user's processes, their
+# rootless Docker included. A unit rather than a one-off rule, so it is in
+# place before agents' user services start on any later boot of this VM.
 cat > /usr/local/sbin/devbox-agent-firewall <<'FIREWALL'
 #!/bin/bash
 set -eu
 for rule in "iptables -d 169.254.169.254" "ip6tables -d fd20:ce::254"; do
   set -- $rule
   cmd=$1; shift
-  $cmd -C OUTPUT -m owner --uid-owner 2001 "$@" -j REJECT 2>/dev/null ||
-    $cmd -I OUTPUT 1 -m owner --uid-owner 2001 "$@" -j REJECT
+  # The single-user rule from before identities, if this VM still has it.
+  while $cmd -D OUTPUT -m owner --uid-owner 2001 "$@" -j REJECT 2>/dev/null; do :; done
+  $cmd -C OUTPUT -m owner --gid-owner agents --suppl-groups "$@" -j REJECT 2>/dev/null ||
+    $cmd -I OUTPUT 1 -m owner --gid-owner agents --suppl-groups "$@" -j REJECT
 done
 FIREWALL
 chmod 0755 /usr/local/sbin/devbox-agent-firewall
 cat > /etc/systemd/system/devbox-agent-firewall.service <<'UNIT'
 [Unit]
-Description=Keep the agent user away from the GCE metadata server
+Description=Keep the agent users away from the GCE metadata server
 DefaultDependencies=no
-Before=network-pre.target user@2001.service
+Before=network-pre.target%{ for a in agents } user@${a.uid}.service%{ endfor }
 Wants=network-pre.target
 
 [Service]
@@ -79,12 +93,24 @@ ExecStart=/usr/local/sbin/devbox-agent-firewall
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now devbox-agent-firewall.service
+systemctl enable devbox-agent-firewall.service
+systemctl restart devbox-agent-firewall.service
 
-# dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as agent, with
-# a fresh login environment, or `devbox-agent -C ~/code/REPO` for Claude Code
-# in agent's own clone of that repo, inside its Flox environment. The scripts
-# are devbox-agent.sh and devbox-agent-workspace.sh next to this template.
+# The identities, for devbox-agent: NAME USER UID per line, and the default.
+mkdir -p /etc/devbox
+cat > /etc/devbox/agent-identities <<'IDENTITIES'
+%{ for a in agents ~}
+${a.name} ${a.user} ${a.uid}
+%{ endfor ~}
+IDENTITIES
+echo ${default_agent} > /etc/devbox/agent-default
+chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-default
+
+# dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as an agent
+# user, with a fresh login environment, or `devbox-agent -C ~/code/REPO` for
+# Claude Code in that user's own clone of the repo, inside its Flox
+# environment. The scripts are devbox-agent.sh and devbox-agent-workspace.sh
+# next to this template.
 cat > /usr/local/bin/devbox-agent <<'DEVBOX_AGENT'
 ${devbox_agent}
 DEVBOX_AGENT
@@ -97,8 +123,10 @@ chmod 0755 /usr/local/bin/devbox-agent /usr/local/bin/devbox-agent-workspace
 # boot without a login. systemd keeps this flag on the boot disk, so every
 # new VM sets it again. The units themselves are in ~/.config, on the data disk.
 loginctl enable-linger dev
-# And agent's, so it has /run/user/2001 (and, later, rootless Docker).
-loginctl enable-linger agent
+# And each agent user's, so it has /run/user/<uid> (and rootless Docker).
+%{ for a in agents ~}
+loginctl enable-linger ${a.user}
+%{ endfor ~}
 
 # Teleport and the idle timer come first: if anything later fails, the VM
 # is still reachable and still powers itself off.
@@ -209,33 +237,34 @@ systemctl enable --now devbox-idle.timer
 systemctl enable teleport
 systemctl restart teleport
 
-# --- The agent's identities: tbot --------------------------------------------
-# tbot runs as root (it joins Teleport with the VM's Google identity, which
-# the agent user can't reach) and keeps a short-lived JWT for the agent's
-# workload identity in /run/devbox-agent/creds, readable by agent alone (an
-# ACL). Google exchanges that JWT for the agent's own service account, through
-# the credential configuration below. When tbot stops, so does the access:
-# the runtime directory goes with it.
-cat > /etc/tbot.yaml <<'TBOT_CONFIG'
-${tbot_config}
-TBOT_CONFIG
+# --- The agents' identities: tbot -------------------------------------------
+# One tbot per identity, as root (it joins Teleport with the VM's Google
+# identity, which agent users can't reach), each as that identity's own bot.
+# It keeps the identity's short-lived JWT in /run/devbox-agent-<name>/creds,
+# and its kubeconfig in .../kube, readable by that identity's user alone (an
+# ACL). Google exchanges the JWT for the identity's own service account,
+# through its credential configuration. When a tbot stops, so does that
+# identity's access: its runtime directory goes with it.
 mkdir -p /etc/devbox
-cat > /etc/devbox/agent-gcp-credentials.json <<'GCP_CREDENTIALS'
-${agent_gcp_credential_config}
+%{ for a in agents ~}
+cat > /etc/tbot-${a.name}.yaml <<'TBOT_CONFIG'
+${a.tbot_config}
+TBOT_CONFIG
+cat > /etc/devbox/agent-${a.name}-gcp-credentials.json <<'GCP_CREDENTIALS'
+${a.credential_config}
 GCP_CREDENTIALS
-chmod 0644 /etc/devbox/agent-gcp-credentials.json
-
-cat > /etc/systemd/system/devbox-agent-tbot.service <<'UNIT'
+chmod 0644 /etc/devbox/agent-${a.name}-gcp-credentials.json
+cat > /etc/systemd/system/devbox-agent-${a.name}-tbot.service <<'UNIT'
 [Unit]
-Description=Teleport Machine ID: short-lived credentials for the agent user
+Description=Teleport Machine ID: short-lived credentials for ${a.user}
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/usr/local/bin/tbot start -c /etc/tbot.yaml
-RuntimeDirectory=devbox-agent
-StateDirectory=devbox-agent-tbot
+ExecStart=/usr/local/bin/tbot start -c /etc/tbot-${a.name}.yaml
+RuntimeDirectory=devbox-agent-${a.name}
+StateDirectory=devbox-agent-${a.name}-tbot
 StateDirectoryMode=0700
 Restart=always
 RestartSec=15
@@ -243,22 +272,29 @@ RestartSec=15
 [Install]
 WantedBy=multi-user.target
 UNIT
+%{ endfor ~}
 systemctl daemon-reload
-systemctl enable devbox-agent-tbot
-systemctl restart devbox-agent-tbot
+%{ for a in agents ~}
+systemctl enable devbox-agent-${a.name}-tbot
+systemctl restart devbox-agent-${a.name}-tbot
+%{ endfor ~}
 
-# agent's gcloud and Google SDKs use that identity. gcloud is the snap that
-# Ubuntu's GCE image ships.
+# Each agent user's gcloud and Google SDKs use its identity, and kubectl its
+# kubeconfig. gcloud is the snap that Ubuntu's GCE image ships.
 cat > /etc/profile.d/devbox-agent-gcp.sh <<'PROFILE'
-if [ "$(id -u)" = 2001 ]; then
-  export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/agent-gcp-credentials.json
-  export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/agent-gcp-credentials.json
-  export CLOUDSDK_CORE_PROJECT=${project_id}
-%{ if agent_kubeconfig != "" ~}
-  # Kubernetes through Teleport (agent_kubernetes): tbot keeps it fresh.
-  export KUBECONFIG=${agent_kubeconfig}
+case "$(id -u)" in
+%{ for a in agents ~}
+  ${a.uid})
+    export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/agent-${a.name}-gcp-credentials.json
+    export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/agent-${a.name}-gcp-credentials.json
+    export CLOUDSDK_CORE_PROJECT=${project_id}
+%{ if a.kubeconfig != "" ~}
+    # Kubernetes through Teleport: tbot keeps it fresh.
+    export KUBECONFIG=${a.kubeconfig}
 %{ endif ~}
-fi
+    ;;
+%{ endfor ~}
+esac
 PROFILE
 
 # --- Docker -----------------------------------------------------------------
@@ -274,14 +310,14 @@ if ! command -v docker >/dev/null; then
 fi
 systemctl enable --now docker
 
-# --- Rootless Docker for agent ----------------------------------------------
-# agent can't use dev's daemon (rootful: the docker group is root in all but
-# name), so it gets its own: Ubuntu's dockerd under rootlesskit, as agent,
-# in agent's user namespace (subuids 231072+). Its socket is
-# /run/user/2001/docker.sock and its data ~/.local/share/docker, on the data
-# disk. Containers reach the network through slirp4netns, a process of
-# agent's, so agent's metadata-server block covers them too, and they can't
-# reach the box's loopback (--disable-host-loopback). Enough for
+# --- Rootless Docker for agent users ----------------------------------------
+# Agents can't use dev's daemon (rootful: the docker group is root in all but
+# name), so each agent user gets its own: Ubuntu's dockerd under rootlesskit,
+# as that user, in its own user namespace (subuids from useradd). Its socket
+# is /run/user/<uid>/docker.sock and its data ~/.local/share/docker, on the
+# data disk. Containers reach the network through slirp4netns, a process of
+# the user's, so the agents' metadata-server block covers them too, and they
+# can't reach the box's loopback (--disable-host-loopback). Enough for
 # testcontainers, Playwright and builds; not for privileged containers
 # (Talos-in-Docker), which stay with dev or scratch VMs.
 if ! command -v rootlesskit >/dev/null || ! command -v newuidmap >/dev/null ||
@@ -294,11 +330,11 @@ cat > /usr/local/lib/devbox/dockerd-rootless.sh <<'DOCKERD_ROOTLESS'
 ${dockerd_rootless}
 DOCKERD_ROOTLESS
 chmod 0755 /usr/local/lib/devbox/dockerd-rootless.sh
-# A user unit for every user's manager, but only agent's runs it.
+# A user unit for every user's manager, but only agent users' run it.
 cat > /etc/systemd/user/devbox-agent-docker.service <<'UNIT'
 [Unit]
-Description=Rootless Docker for the agent user
-ConditionUser=agent
+Description=Rootless Docker for an agent user
+ConditionGroup=agents
 
 [Service]
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -323,15 +359,18 @@ WantedBy=default.target
 UNIT
 systemctl --global enable devbox-agent-docker.service
 cat > /etc/profile.d/devbox-agent-docker.sh <<'PROFILE'
-if [ "$(id -u)" = 2001 ]; then
-  export DOCKER_HOST=unix:///run/user/2001/docker.sock
+if id -nG | grep -qw agents; then
+  export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
 fi
 PROFILE
-# agent's manager may have started (lingering) before the unit existed.
-runuser -u agent -- env XDG_RUNTIME_DIR=/run/user/2001 \
-  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/2001/bus \
+# Agent users' managers may have started (lingering) before the unit existed.
+%{ for a in agents ~}
+for _ in $(seq 1 30); do [ -S /run/user/${a.uid}/bus ] && break; sleep 2; done
+runuser -u ${a.user} -- env XDG_RUNTIME_DIR=/run/user/${a.uid} \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${a.uid}/bus \
   sh -c 'systemctl --user daemon-reload && systemctl --user restart devbox-agent-docker.service' ||
-  echo "devbox: couldn't start agent's rootless Docker; see journalctl --user -M agent@ -u devbox-agent-docker" >&2
+  echo "devbox: couldn't start ${a.user}'s rootless Docker; see journalctl --user -M ${a.user}@ -u devbox-agent-docker" >&2
+%{ endfor ~}
 
 # --- Flox -------------------------------------------------------------------
 # Installed fresh on every VM: /nix is on the boot disk (see above).
@@ -382,15 +421,19 @@ as_dev() { runuser -l dev -c "$1"; }
 if [ ! -x /home/dev/.local/bin/claude ]; then
   as_dev 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
 fi
-# agent gets its own copy, in its own home.
-if [ ! -x /home/agent/.local/bin/claude ]; then
-  runuser -l agent -c 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
+# Each agent user gets its own copy, in its own home. (A home moved from
+# /home/agent has a dangling ~/.local/bin/claude, which this replaces.)
+%{ for a in agents ~}
+if [ ! -x ${a.home}/.local/bin/claude ]; then
+  runuser -l ${a.user} -c 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
 fi
+%{ endfor ~}
 
 # Claude Code's managed settings (every user on the box): a SessionStart hook
 # that warns when Claude runs as dev, who holds your identities (agent work
-# belongs to agent: devbox-agent -C), and tells agent's Claude how its PRs get
-# merged. The script is claude-session-context.sh.tftpl.
+# belongs to an agent user: devbox-agent -C), and tells agents' Claude which
+# identity it has and how its PRs get merged. The script is
+# claude-session-context.sh.tftpl.
 install -d -m 0755 /etc/claude-code /usr/local/lib/devbox
 cat > /usr/local/lib/devbox/claude-session-context <<'CLAUDE_SESSION_CONTEXT'
 ${claude_session_context}
@@ -450,29 +493,33 @@ REXDROPIN
   fi
 fi
 
-# agent reads its secrets with its own federated identity (devbox-agent@);
-# nobody else can, since the JWT behind it is agent's alone.
+# An agent user reads the agents' secrets with its own identity's federated
+# service account; nobody else can, since the JWT behind it is that user's
+# alone.
 cat > /usr/local/bin/devbox-agent-secret <<'SECRET'
 #!/bin/bash
-# devbox-agent-secret NAME: print the latest version of agent's secret NAME.
+# devbox-agent-secret NAME: print the latest version of the agents' secret
+# NAME, as this agent user's identity.
 set -euo pipefail
-export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/agent-gcp-credentials.json
+creds=/etc/devbox/$(id -un)-gcp-credentials.json
+[ -r "$creds" ] || { echo "devbox-agent-secret: $(id -un) isn't an agent user" >&2; exit 2; }
+export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$creds
 exec /snap/bin/gcloud secrets versions access latest --quiet \
   --secret="$1" --project=${project_id}
 SECRET
 chmod 0755 /usr/local/bin/devbox-agent-secret
 rm -f /usr/local/bin/devbox-agent-anthropic-key
 
-# How agent's Claude Code authenticates (var.agent_claude_auth):
+# How agent users' Claude Code authenticates (var.agent_claude_auth):
 #   subscription: your Claude plan, through a `claude setup-token` token in
-#     Secret Manager. agent's login shells export it as
-#     CLAUDE_CODE_OAUTH_TOKEN, cached in agent's /run/user for an hour.
+#     Secret Manager. Agent users' login shells export it as
+#     CLAUDE_CODE_OAUTH_TOKEN, cached in each one's /run/user for an hour.
 #   api_key: the Console's agents workspace key, through apiKeyHelper. Claude
 #     Code prefers apiKeyHelper to the OAuth token, so it's set only here.
 %{ if claude_auth == "subscription" ~}
 cat > /etc/profile.d/devbox-agent-claude.sh <<'PROFILE'
-if [ "$(id -u)" = 2001 ] && [ -z "$${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -d /run/user/2001 ]; then
-  _t=/run/user/2001/claude-oauth-token
+if id -nG | grep -qw agents && [ -z "$${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  _t=/run/user/$(id -u)/claude-oauth-token
   if [ ! -s "$_t" ] || [ -n "$(find "$_t" -mmin +60 2>/dev/null)" ]; then
     (umask 077; /usr/local/bin/devbox-agent-secret ${claude_oauth_token_secret} > "$_t.new" 2>/dev/null &&
       mv "$_t.new" "$_t") || rm -f "$_t.new"
@@ -486,8 +533,9 @@ helper_filter='del(.apiKeyHelper)'
 rm -f /etc/profile.d/devbox-agent-claude.sh
 helper_filter='.apiKeyHelper = "/usr/local/bin/devbox-agent-secret ${anthropic_api_key_secret}"'
 %{ endif ~}
-if [ -x /home/agent/.local/bin/claude ]; then
-  runuser -u agent -- env FILTER="$helper_filter" bash -c '
+%{ for a in agents ~}
+if [ -x ${a.home}/.local/bin/claude ]; then
+  runuser -u ${a.user} -- env FILTER="$helper_filter" bash -c '
     set -e
     f=~/.claude/settings.json
     mkdir -p ~/.claude
@@ -496,14 +544,15 @@ if [ -x /home/agent/.local/bin/claude ]; then
     mv "$f.new" "$f"
   '
 fi
+%{ endfor ~}
 
 # GitHub for agent: a GitHub App (var.agent_github_app), never a stored token,
 # and agent never sees the app's private key. The key is readable only as the
 # VM's own service account, i.e. by root (agent is firewalled off the metadata
 # server). Root's devbox-github-mint OWNER signs a 9-minute app JWT with it
 # (the key goes from Secret Manager into a pipe, never a file) and trades it
-# for a 1-hour installation token for OWNER's installation. agent may run that
-# one command through sudo, and nothing else. devbox-github-token caches each
+# for a 1-hour installation token for OWNER's installation. Agent users (the
+# agents group) may run that one command through sudo, and nothing else. devbox-github-token caches each
 # token for 50 minutes. git asks through a credential helper (by the repo's
 # owner), and gh through a wrapper (by the checkout's origin, else the default
 # owner). dev keeps their own gh and forwarded ssh-agent.
@@ -518,7 +567,7 @@ cat > /usr/local/sbin/devbox-github-mint <<'MINT'
 # devbox-github-mint OWNER: an installation token for OWNER's installation of
 #   the agents' GitHub App.
 # devbox-github-mint --identity: the app's bot "NAME EMAIL", for commits.
-# Root only (agent runs it through sudo). Uses the VM's own Google identity.
+# Root only (agent users run it through sudo). Uses the VM's own Google identity.
 set -euo pipefail
 umask 077
 export CLOUDSDK_CONFIG=/run/devbox-github/gcloud
@@ -554,7 +603,7 @@ gh_api "$jwt" -X POST "https://api.github.com/app/installations/$id/access_token
 MINT
 chmod 0700 /usr/local/sbin/devbox-github-mint
 cat > /etc/sudoers.d/80-devbox-agent-github <<'SUDO'
-agent ALL=(root) NOPASSWD: /usr/local/sbin/devbox-github-mint
+%agents ALL=(root) NOPASSWD: /usr/local/sbin/devbox-github-mint
 SUDO
 chmod 0440 /etc/sudoers.d/80-devbox-agent-github
 visudo -cf /etc/sudoers.d/80-devbox-agent-github >/dev/null || rm -f /etc/sudoers.d/80-devbox-agent-github
@@ -613,12 +662,13 @@ exec /usr/bin/gh "$@"
 GH
 chmod 0755 /usr/local/lib/devbox-agent/bin/*
 cat > /etc/profile.d/devbox-agent-github.sh <<'PROFILE'
-if [ "$(id -u)" = 2001 ]; then
+if id -nG | grep -qw agents; then
   case ":$PATH:" in *:/usr/local/lib/devbox-agent/bin:*) ;; *) PATH="/usr/local/lib/devbox-agent/bin:$PATH" ;; esac
 fi
 PROFILE
-# agent's git: HTTPS through the helper, ssh remotes rewritten to HTTPS.
-runuser -u agent -- bash -c '
+# Agent users' git: HTTPS through the helper, ssh remotes rewritten to HTTPS.
+%{ for a in agents ~}
+runuser -u ${a.user} -- bash -c '
   set -e
   git config --global --unset-all credential.https://github.com.helper || true
   git config --global --add credential.https://github.com.helper ""
@@ -629,12 +679,15 @@ runuser -u agent -- bash -c '
   git config --global --add url.https://github.com/.insteadOf git@github.com:
   git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
 '
-# agent's commits are the app's bot's: NAME[bot] and its noreply address.
+%{ endfor ~}
+# Agents' commits are the app's bot's: NAME[bot] and its noreply address.
 if ident=$(/usr/local/sbin/devbox-github-mint --identity 2>/dev/null); then
-  runuser -u agent -- git config --global user.name "$${ident% *}"
-  runuser -u agent -- git config --global user.email "$${ident##* }"
+%{ for a in agents ~}
+  runuser -u ${a.user} -- git config --global user.name "$${ident% *}"
+  runuser -u ${a.user} -- git config --global user.email "$${ident##* }"
+%{ endfor ~}
 else
-  echo "devbox: couldn't look up the GitHub App's bot; agent's git has no author" >&2
+  echo "devbox: couldn't look up the GitHub App's bot; agents' git has no author" >&2
 fi
 %{ else ~}
 rm -rf /usr/local/bin/devbox-github-token /usr/local/sbin/devbox-github-mint \

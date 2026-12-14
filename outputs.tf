@@ -18,9 +18,9 @@ output "workspace_instance_template" {
   value       = module.workspace.instance_template
 }
 
-output "agent_service_account" {
-  description = "The coding agents' Google service account."
-  value       = module.agent_identity.service_account_email
+output "agent_service_accounts" {
+  description = "Each agent identity's Google service account."
+  value       = { for name, i in module.agent_identity.identities : name => i.service_account_email }
 }
 
 output "octo_sts_url" {

@@ -105,25 +105,67 @@ variable "labels" {
   description = "Labels applied to every resource here that takes them."
 }
 
+variable "agent_identities" {
+  type = map(object({
+    # The Linux user agent-<name>'s UID. Fixed, so its files on the data disk
+    # keep their owner across VMs. Never reuse one for another identity.
+    uid = number
+    # Teleport kube cluster => the Kubernetes groups this identity acts as
+    # there (RBAC in the cluster decides what those may do). Each cluster's
+    # kube agent must carry the label cluster=<name>.
+    kubernetes = optional(map(list(string)), {})
+  }))
+  description = "The coding agents' identities, by name. Each is a Linux user (agent-<name>, in the agents group), a Teleport bot that tbot on the VM joins as, a workload identity with its own Google service account (modules/gcp/agent-identity), and optionally Kubernetes access through Teleport. One identity's user can't read another's credentials. An identity whose name was agent's (the user before identities) takes over /home/agent if its UID owns it."
+  validation {
+    condition     = length(var.agent_identities) > 0
+    error_message = "Name at least one agent identity."
+  }
+  validation {
+    condition     = alltrue([for n, i in var.agent_identities : can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", n)) && i.uid >= 2001 && i.uid < 2100])
+    error_message = "Identity names are 2-16 lowercase alphanumerics and hyphens (agent-<name> must be a valid user name); UIDs are 2001-2099 (2000 is dev, 2100 the agents group)."
+  }
+  validation {
+    condition     = length(distinct([for i in var.agent_identities : i.uid])) == length(var.agent_identities)
+    error_message = "Each agent identity needs its own UID."
+  }
+}
+
+variable "agent_default_identity" {
+  type        = string
+  description = "The identity devbox-agent runs as when not told otherwise. A key of agent_identities."
+  validation {
+    condition     = contains(keys(var.agent_identities), var.agent_default_identity)
+    error_message = "agent_default_identity must be one of agent_identities."
+  }
+}
+
 variable "agent_identity" {
   type = object({
-    spiffe_path       = string
-    jwt_audience      = string
-    jwt_path          = string
-    credential_config = string
-    # Secret Manager secrets with agent's Claude credentials: the Console
+    jwt_audience = string
+    # Per identity (the keys of agent_identities): its SPIFFE path, where tbot
+    # writes its Google JWT, and the credential configuration that reads it.
+    identities = map(object({
+      spiffe_path       = string
+      jwt_path          = string
+      credential_config = string
+    }))
+    # Secret Manager secrets with the agents' Claude credentials: the Console
     # agents workspace's API key, and a `claude setup-token` token for your
     # subscription. agent_claude_auth picks the one in use.
     anthropic_api_key_secret  = optional(string)
     claude_oauth_token_secret = optional(string)
   })
-  description = "The coding agents' identity, from modules/gcp/agent-identity: tbot on the VM gets the agent user JWTs for this SPIFFE path and audience, and its Google credential configuration reads them."
+  description = "The agent identities' Google side, from modules/gcp/agent-identity: tbot on the VM gets each identity's user JWTs for its SPIFFE path and this audience, and its Google credential configuration reads them."
+  validation {
+    condition     = toset(keys(var.agent_identity.identities)) == toset(keys(var.agent_identities))
+    error_message = "agent_identity.identities must cover exactly the agent_identities (pass keys(agent_identities) to modules/gcp/agent-identity)."
+  }
 }
 
 variable "agent_claude_auth" {
   type        = string
   default     = "subscription"
-  description = "How the agent user's Claude Code authenticates. subscription: your Claude plan, through a `claude setup-token` token (agent_identity.claude_oauth_token_secret); its usage counts against your plan and is yours at Anthropic. api_key: the Anthropic Console agents workspace's API key (agent_identity.anthropic_api_key_secret), billed and logged apart from you."
+  description = "How the agent users' Claude Code authenticates. subscription: your Claude plan, through a `claude setup-token` token (agent_identity.claude_oauth_token_secret); its usage counts against your plan and is yours at Anthropic. api_key: the Anthropic Console agents workspace's API key (agent_identity.anthropic_api_key_secret), billed and logged apart from you."
   validation {
     condition     = contains(["subscription", "api_key"], var.agent_claude_auth)
     error_message = "agent_claude_auth must be subscription or api_key."
@@ -150,11 +192,5 @@ variable "agent_github_app" {
     reviewer = optional(string)
   })
   default     = null
-  description = "The GitHub App the agent user pushes and opens PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: the agent user gets tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. The root's github.tf keeps it off those repos' default branches. null: no GitHub access for agents."
-}
-
-variable "agent_kubernetes" {
-  type        = map(list(string))
-  default     = {}
-  description = "Kubernetes clusters the agent user reaches through Teleport: Teleport kube cluster name => the Kubernetes groups agent acts as there (RBAC in the cluster decides what those may do). Each cluster's kube agent must carry the label cluster=<name>. tbot keeps a short-lived kubeconfig for them in /run/devbox-agent/kube, readable by agent alone, and agent's login shells export KUBECONFIG. {}: no cluster access."
+  description = "The GitHub App the agent users push and open PRs with: its client ID (Iv23...), and the account whose installation gh uses outside a GitHub checkout. Its private key goes in the secret this module creates (github_app_key_secret output), which only the VM's root can read: agent users get tokens from a root helper, never the key. git and gh get 1-hour installation tokens for the repo's owner, so the app reaches only the repos it's installed on. The root's github.tf keeps it off those repos' default branches. null: no GitHub access for agents."
 }

@@ -1,15 +1,15 @@
 #!/bin/bash
 # devbox-agent-workspace REL URL [INC_REL INC_URL]... -- CMD...
 #
-# agent's half of `devbox-agent -C`: make sure agent has its own clone of URL
+# The agent user's half of `devbox-agent -C`: make sure it has its own clone of URL
 # at ~/REL, and of each include at ~/INC_REL, then run CMD in ~/REL, inside
 # its Flox environment if it has one. New clones come through the GitHub App
-# (agent's git rewrites git@github.com: to HTTPS); existing ones are only
-# fetched, so agent's branches and uncommitted work stay put.
+# (agent users' git rewrites git@github.com: to HTTPS); existing ones are only
+# fetched, so the agent's branches and uncommitted work stay put.
 set -euo pipefail
 
-if [ "$(id -u)" != 2001 ]; then
-  echo "devbox-agent-workspace: agent's alone; use devbox-agent -C" >&2
+if ! id -nG | grep -qw agents; then
+  echo "devbox-agent-workspace: for agent users alone; use devbox-agent -C" >&2
   exit 2
 fi
 

@@ -1,15 +1,24 @@
 output "teleport" {
-  description = "What the Teleport root (teleport/) needs to create this workspace's Teleport resources: the VM's GCP identity, which its node and agent join tokens admit, the names this module's boot config uses, and the agent's SPIFFE path and Kubernetes clusters. Not secret."
+  description = "What the Teleport root (teleport/) needs to create this workspace's Teleport resources: the VM's GCP identity, which its node and agent join tokens admit, the names this module's boot config uses, and each agent identity's bot, SPIFFE path and Kubernetes clusters. Not secret."
   value = {
-    project_id       = var.project_id
-    zone             = local.zone
-    service_account  = google_service_account.this.email
-    node_token_name  = local.join_token_name
-    agent_name       = local.agent_name
-    agent_token_name = local.agent_token_name
-    agent_spiffe_id  = var.agent_identity.spiffe_path
-    agent_kubernetes = var.agent_kubernetes
+    project_id      = var.project_id
+    zone            = local.zone
+    service_account = google_service_account.this.email
+    node_token_name = local.join_token_name
+    agents = {
+      for name, a in local.agents : name => {
+        bot_name    = a.bot_name
+        token_name  = a.token_name
+        spiffe_path = a.spiffe_path
+        kubernetes  = a.kubernetes
+      }
+    }
   }
+}
+
+output "agent_users" {
+  description = "Each agent identity's Linux user on the VM."
+  value       = { for name, a in local.agents : name => a.user }
 }
 
 output "instance_template" {

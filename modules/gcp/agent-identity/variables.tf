@@ -6,7 +6,16 @@ variable "project_id" {
 variable "name" {
   type        = string
   default     = "devbox-agent"
-  description = "The agent's service account ID."
+  description = "Prefix of each identity's service account ID: <name>-<identity>, at most 30 characters."
+}
+
+variable "identities" {
+  type        = list(string)
+  description = "The agent identities (the workspace's agent_identities keys). Each gets a service account, impersonable only by its SPIFFE ID, <spiffe_prefix>/<identity>."
+  validation {
+    condition     = alltrue([for i in var.identities : can(regex("^[a-z][a-z0-9-]*[a-z0-9]$", i))])
+    error_message = "Identity names are lowercase alphanumerics and hyphens, starting with a letter."
+  }
 }
 
 variable "teleport_cluster_name" {
@@ -14,13 +23,13 @@ variable "teleport_cluster_name" {
   description = "The Teleport cluster's name: the JWT issuer's host and the SPIFFE trust domain."
 }
 
-variable "spiffe_path" {
+variable "spiffe_prefix" {
   type        = string
   default     = "/devbox/agent"
-  description = "Path of the agent's SPIFFE ID, as the Teleport workload_identity resource sets it."
+  description = "Path prefix of the identities' SPIFFE IDs: an identity's is <prefix>/<identity>, as its Teleport workload_identity resource sets it."
   validation {
-    condition     = startswith(var.spiffe_path, "/")
-    error_message = "spiffe_path must start with /."
+    condition     = startswith(var.spiffe_prefix, "/") && !endswith(var.spiffe_prefix, "/")
+    error_message = "spiffe_prefix must start with / and not end with one."
   }
 }
 
@@ -30,17 +39,17 @@ variable "pool_id" {
   description = "ID of the workload identity pool and its provider. A deleted ID can't be reused for 30 days."
 }
 
-variable "jwt_path" {
+variable "jwt_path_format" {
   type        = string
-  default     = "/run/devbox-agent/creds/jwt_svid"
-  description = "Where tbot writes the JWT on the workload, for the credential configuration."
+  default     = "/run/devbox-agent-%s/creds/jwt_svid"
+  description = "Where tbot writes each identity's JWT on the workload, for its credential configuration: a format string taking the identity name."
 }
 
 variable "secrets" {
   type = map(string)
   default = {
-    agent-anthropic-api-key  = "Claude API key from the Anthropic Console's agents workspace, for Claude Code as the agent user"
-    agent-claude-oauth-token = "Claude Code token for the user's subscription (claude setup-token), for Claude Code as the agent user"
+    agent-anthropic-api-key  = "Claude API key from the Anthropic Console's agents workspace, for Claude Code as the agent users"
+    agent-claude-oauth-token = "Claude Code token for the user's subscription (claude setup-token), for Claude Code as the agent users"
   }
-  description = "Secrets the agent may read, by ID, with what each holds. Only the containers are created; add each value with gcloud."
+  description = "Secrets every agent identity may read, by ID, with what each holds. Only the containers are created; add each value with gcloud."
 }

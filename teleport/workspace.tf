@@ -10,14 +10,22 @@ locals {
     service_accounts = [local.workspace.service_account]
   }]
 
-  # One role per cluster, since a role's kubernetes_groups apply to every
-  # cluster it matches. Clusters are matched by their kube agent's label
-  # cluster=<name>. Teleport passes requests through as the given groups, and
-  # the cluster's own RBAC limits what they can do.
-  agent_kube_roles = {
-    for cluster, groups in local.workspace.agent_kubernetes :
-    cluster => { name = "${local.workspace.agent_name}-kube-${cluster}", groups = groups }
-  }
+  agents = local.workspace.agents
+
+  # One role per identity and cluster, since a role's kubernetes_groups apply
+  # to every cluster it matches. Clusters are matched by their kube agent's
+  # label cluster=<name>. Teleport passes requests through as the given
+  # groups, and the cluster's own RBAC limits what they can do.
+  agent_kube_roles = merge([
+    for name, a in local.agents : {
+      for cluster, groups in a.kubernetes : "${name}/${cluster}" => {
+        identity = name
+        cluster  = cluster
+        name     = "${a.bot_name}-kube-${cluster}"
+        groups   = groups
+      }
+    }
+  ]...)
 }
 
 resource "teleport_provision_token" "workspace_node" {
@@ -32,19 +40,21 @@ resource "teleport_provision_token" "workspace_node" {
   }
 }
 
-# The agent user's Teleport identity: a bot that can fetch its workload
-# identity and nothing else (no logins, no nodes). tbot on the VM joins as it
-# and gets short-lived JWT-SVIDs, which Google exchanges for the agent's
-# service account.
+# Each agent identity's Teleport side: a bot that can fetch its own workload
+# identity and nothing else (no logins, no nodes), plus a role per Kubernetes
+# cluster it reaches. Its tbot on the VM joins as it and gets short-lived
+# JWT-SVIDs, which Google exchanges for the identity's service account.
 resource "teleport_role" "agent" {
+  for_each = local.agents
+
   version = "v7"
   metadata = {
-    name        = local.workspace.agent_name
-    description = "Coding agents on the dev workspace: their workload identity only"
+    name        = each.value.bot_name
+    description = "Coding agents on the dev workspace, identity ${each.key}: its workload identity only"
   }
   spec = {
     allow = {
-      workload_identity_labels = { workload = [local.workspace.agent_name] }
+      workload_identity_labels = { workload = [each.value.bot_name] }
       rules = [{
         resources = ["workload_identity"]
         verbs     = ["list", "read"]
@@ -59,11 +69,11 @@ resource "teleport_role" "agent_kube" {
   version = "v7"
   metadata = {
     name        = each.value.name
-    description = "Coding agents on the dev workspace: Kubernetes cluster ${each.key} as ${join(", ", each.value.groups)}"
+    description = "Coding agents on the dev workspace, identity ${each.value.identity}: Kubernetes cluster ${each.value.cluster} as ${join(", ", each.value.groups)}"
   }
   spec = {
     allow = {
-      kubernetes_labels = { cluster = [each.key] }
+      kubernetes_labels = { cluster = [each.value.cluster] }
       kubernetes_groups = each.value.groups
       kubernetes_resources = [{
         kind      = "*"
@@ -76,34 +86,43 @@ resource "teleport_role" "agent_kube" {
 }
 
 resource "teleport_workload_identity" "agent" {
+  for_each = local.agents
+
   version = "v1"
   metadata = {
-    name   = local.workspace.agent_name
-    labels = { workload = local.workspace.agent_name }
+    name   = each.value.bot_name
+    labels = { workload = each.value.bot_name }
   }
   spec = {
-    spiffe = { id = local.workspace.agent_spiffe_id }
+    spiffe = { id = each.value.spiffe_path }
   }
 }
 
 resource "teleport_bot" "agent" {
+  for_each = local.agents
+
   version = "v1"
   metadata = {
-    name = local.workspace.agent_name
+    name = each.value.bot_name
   }
   spec = {
-    roles = concat([teleport_role.agent.metadata.name], [for r in teleport_role.agent_kube : r.metadata.name])
+    roles = concat(
+      [teleport_role.agent[each.key].metadata.name],
+      [for k, r in teleport_role.agent_kube : r.metadata.name if local.agent_kube_roles[k].identity == each.key],
+    )
   }
 }
 
 resource "teleport_provision_token" "agent" {
+  for_each = local.agents
+
   version = "v2"
   metadata = {
-    name = local.workspace.agent_token_name
+    name = each.value.token_name
   }
   spec = {
     roles       = ["Bot"]
-    bot_name    = teleport_bot.agent.metadata.name
+    bot_name    = teleport_bot.agent[each.key].metadata.name
     join_method = "gcp"
     gcp         = { allow = local.workspace_gcp_allow }
   }
