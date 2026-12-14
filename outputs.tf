@@ -23,6 +23,16 @@ output "agent_service_account" {
   value       = module.agent_identity.service_account_email
 }
 
+output "octo_sts_url" {
+  description = "Octo STS's base URL. Its host is the audience callers' tokens must carry."
+  value       = module.octo_sts.url
+}
+
+output "octo_sts_github_app_key" {
+  description = "The KMS key the GitHub App's private key is imported into (modules/gcp/octo-sts/README.md)."
+  value       = module.octo_sts.github_app_key
+}
+
 output "teleport_inputs" {
   description = "Read by the Teleport root (teleport/) through remote state: what it needs to create the workspace's Teleport resources. Not secret."
   value = {
