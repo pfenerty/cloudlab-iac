@@ -87,8 +87,9 @@ module "workspace" {
 # The coding agents' identities. Each is its own Linux user on the workspace
 # (agent-<name>), Teleport bot, Google service account, Kubernetes access
 # through Teleport, and GitHub access through Octo STS: per owner, the
-# repositories and permissions its token gets (github.tf writes those as
-# trust policies; the App must have at least those permissions). repos are
+# repositories it may change and with what permissions, and those it may only
+# read (github.tf writes those as trust policies; the App must have at least
+# those permissions). repos are
 # the checkouts devbox-agent -C runs as it by default. Adding one is an entry
 # here, then applying this root and the Teleport root (teleport/).
 locals {
@@ -107,17 +108,37 @@ locals {
         "pfenerty/ocidex", "pfenerty/apko-cicd",
         "tektonic-ci/core", "tektonic-ci/cache-gcs", "tektonic-ci/reporter-github",
       ]
-      # Pushes fixes and opens PRs on the repos whose CI it debugs, plus
+      # Pushes fixes and opens PRs on the repos whose CI it debugs. Reads
       # pfenerty/planning (~/code/common), which their Flox environments
-      # include.
+      # include: private, so no ruleset would guard its default branch.
       github = {
         pfenerty = {
-          repositories = ["ocidex", "apko-cicd", "planning"]
+          repositories = ["ocidex", "apko-cicd"]
           permissions  = { contents = "write", pull_requests = "write" }
+          read         = ["planning"]
         }
         tektonic-ci = {
           repositories = ["core", "cache-gcs", "reporter-github"]
           permissions  = { contents = "write", pull_requests = "write" }
+        }
+      }
+    }
+
+    # Operates homelab and changes it through PRs that Flux applies. On the
+    # cluster, homelab-operator (pfenerty/homelab, apps/teleport-agent):
+    # read everything but Secrets, Flux reconcile, rollout restart and scale,
+    # delete pods and jobs; an admission policy holds it to those.
+    homelab = {
+      uid = 2002
+      kubernetes = {
+        homelab = ["teleport:homelab-operator"]
+      }
+      repos = ["pfenerty/homelab"]
+      github = {
+        pfenerty = {
+          repositories = ["homelab"]
+          permissions  = { contents = "write", pull_requests = "write" }
+          read         = ["planning"]
         }
       }
     }
