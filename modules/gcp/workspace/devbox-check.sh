@@ -19,10 +19,10 @@
 # 1 on any FAIL. Never prints a credential.
 set -uo pipefail
 
-# Tools every session needs, and those the base environment will bring
-# (lab-n4z): missing ones fail and warn respectively.
-required_tools="git gh flox claude"
-wanted_tools="bd kubectl tkn flux gcloud"
+# Tools every session needs: flox, and devbox-base's (lab-is9), which must
+# come from devbox-base (gh through the agents' wrapper, which runs it).
+required_tools="flox git gh claude bd kubectl tkn flux gcloud repomix jq"
+base_tools="git claude bd kubectl tkn flux gcloud repomix jq"
 
 out() { printf '  %-5s %s\n' "$1" "$2"; }
 
@@ -63,7 +63,7 @@ if [ "${1:-}" = --as-agent ]; then
   if [ -z "${KUBECONFIG:-}" ]; then
     out ok "Kubernetes: none for this identity"
   elif ! command -v kubectl >/dev/null; then
-    out warn "Kubernetes: kubectl not on PATH (lab-n4z)"
+    out FAIL "Kubernetes: kubectl not on PATH (devbox-base)"
   else
     pods=$(kubectl auth can-i get pods -A 2>/dev/null)
     secrets=$(kubectl auth can-i get secrets -A 2>/dev/null)
@@ -75,9 +75,12 @@ if [ "${1:-}" = --as-agent ]; then
   for t in $required_tools; do command -v "$t" >/dev/null || missing+=" $t"; done
   if [ -z "$missing" ]; then out ok "tools: $required_tools"
   else out FAIL "tools missing:$missing"; fi
-  missing=""
-  for t in $wanted_tools; do command -v "$t" >/dev/null || missing+=" $t"; done
-  [ -z "$missing" ] || out warn "tools not on PATH outside a repo:$missing (lab-n4z)"
+  elsewhere=""
+  for t in $base_tools; do
+    case $(command -v "$t") in */.local/state/devbox-base/.flox/*) ;; *) elsewhere+=" $t" ;; esac
+  done
+  if [ -z "$elsewhere" ]; then out ok "tools come from devbox-base"
+  else out FAIL "not from devbox-base:$elsewhere"; fi
   exit 0
 fi
 
