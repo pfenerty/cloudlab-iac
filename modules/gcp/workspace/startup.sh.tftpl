@@ -64,24 +64,34 @@ chmod 0700 /data/teleport
 # for the agents group, which covers every agent user's processes, their
 # rootless Docker included. A unit rather than a one-off rule, so it is in
 # place before agents' user services start on any later boot of this VM.
+#
+# And one for Nix's build users (group nixbld). Any user may ask the Nix
+# daemon for a build, and a fixed-output build has the network, so without
+# this an agent could fetch the VM's token from inside a build and read it in
+# the build log (lab-xp8: reproduced, then fixed by this rule). The group's
+# GID is fixed by the Nix installer; it isn't there yet on a first boot,
+# before Flox installs Nix, so the rule names the number.
 cat > /usr/local/sbin/devbox-agent-firewall <<'FIREWALL'
 #!/bin/bash
 set -eu
+nixbld=$(getent group nixbld | cut -d: -f3 || true)
 for rule in "iptables -d 169.254.169.254" "ip6tables -d fd20:ce::254"; do
   set -- $rule
   cmd=$1; shift
   # The single-user rule from before identities, if this VM still has it.
   while $cmd -D OUTPUT -m owner --uid-owner 2001 "$@" -j REJECT 2>/dev/null; do :; done
-  $cmd -C OUTPUT -m owner --gid-owner agents --suppl-groups "$@" -j REJECT 2>/dev/null ||
-    $cmd -I OUTPUT 1 -m owner --gid-owner agents --suppl-groups "$@" -j REJECT
+  for group in agents "$${nixbld:-30000}"; do
+    $cmd -C OUTPUT -m owner --gid-owner "$group" --suppl-groups "$@" -j REJECT 2>/dev/null ||
+      $cmd -I OUTPUT 1 -m owner --gid-owner "$group" --suppl-groups "$@" -j REJECT
+  done
 done
 FIREWALL
 chmod 0755 /usr/local/sbin/devbox-agent-firewall
 cat > /etc/systemd/system/devbox-agent-firewall.service <<'UNIT'
 [Unit]
-Description=Keep the agent users away from the GCE metadata server
+Description=Keep agent users and Nix builds away from the GCE metadata server
 DefaultDependencies=no
-Before=network-pre.target%{ for a in agents } user@${a.uid}.service%{ endfor }
+Before=network-pre.target nix-daemon.service%{ for a in agents } user@${a.uid}.service%{ endfor }
 Wants=network-pre.target
 
 [Service]
@@ -425,6 +435,10 @@ if ! command -v flox >/dev/null; then
     "https://downloads.flox.dev/by-env/stable/deb/flox.$(uname -m)-linux.deb"
   apt-get install -y /tmp/flox.deb
 fi
+# Only root may tell the Nix daemon to trust unsigned paths or extra
+# substituters. That's Nix's default; say so, so a later nix.conf can't widen
+# it to the agents by accident.
+grep -qx 'trusted-users = root' /etc/nix/nix.conf || echo 'trusted-users = root' >> /etc/nix/nix.conf
 
 # --- dev's git: identity, SSH signing, GitHub's host keys -------------------
 # GitHub's SSH host keys, from its API over HTTPS rather than trusted on first
