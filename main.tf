@@ -83,6 +83,20 @@ module "workspace" {
   agent_identities       = local.agent_identities
   agent_default_identity = "ci-debug"
 
+  # Where repositories are cloned on the box, as in ~/code on the Mac, so Flox
+  # includes by path resolve. Identities' default repos not listed here go to
+  # code/<repo>. Adding a repository for the agents: its identity's repos (and
+  # github grants) in agent_identities, and an entry here if code/<repo> is
+  # the wrong place or another repo's environment includes it.
+  checkouts = {
+    "pfenerty/planning"           = { path = "code/common" }
+    "pfenerty/cloudlab-iac"       = { path = "code/infra/cloudlab-iac" }
+    "pfenerty/infra-planning"     = { path = "code/infra/planning" }
+    "tektonic-ci/core"            = { path = "code/tektonic/core" }
+    "tektonic-ci/cache-gcs"       = { path = "code/tektonic/cache-gcs" }
+    "tektonic-ci/reporter-github" = { path = "code/tektonic/reporter-github" }
+  }
+
   # Every identity reads all of homelab but Secrets, and may write in the
   # devagent-debug namespace, a sandbox the identities share (pfenerty/homelab:
   # apps/teleport-agent/devagent-rbac.yaml, apps/devagent-debug/).

@@ -12,6 +12,13 @@
 # how people reach it, and SSH is open only to IAP for break-glass.
 
 locals {
+  # Every repository's clone path: var.checkouts, plus code/<repo> for each
+  # repository an identity is the default for and checkouts doesn't list.
+  checkouts = merge(
+    { for r in flatten([for i in var.agent_identities : i.repos]) : lower(r) => "code/${split("/", r)[1]}" },
+    { for r, c in var.checkouts : lower(r) => c.path },
+  )
+
   # Each identity's access summary (agent-access.md.tftpl): its Kubernetes
   # clusters and groups, GitHub grants and Google service account, rendered
   # from the same data that grants them.
@@ -139,6 +146,7 @@ resource "google_compute_instance_template" "this" {
       default_agent             = var.agent_default_identity
       devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
+      checkouts                 = local.checkouts
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
       dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")

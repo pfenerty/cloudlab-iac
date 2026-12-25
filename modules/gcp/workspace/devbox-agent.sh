@@ -20,7 +20,9 @@
 # same remote through the
 # GitHub App. It also mirrors the checkouts the repo's Flox environment
 # includes by path (such as ../common), so the include resolves the same way
-# and every tool the repo declares is on agent's PATH. Clones that already
+# and every tool the repo declares is on agent's PATH. An include you have no
+# checkout of is cloned from the repository /etc/devbox/checkouts names for
+# its path. Clones that already
 # exist are only fetched: agent's branches and uncommitted work stay put.
 #
 # Only your checkouts' paths and remotes cross over, never their files: agent
@@ -33,6 +35,7 @@ set -euo pipefail
 
 identities=/etc/devbox/agent-identities
 repos=/etc/devbox/agent-repos
+checkouts=/etc/devbox/checkouts
 
 list_identities() {
   local name user
@@ -144,14 +147,21 @@ while [ ${#pending[@]} -gt 0 ]; do
     path=$(realpath -m "$top/$inc")
     case $seen in *" $path "*) continue ;; esac
     seen+="$path "
-    if spec=$(checkout "$path"); then
+    if spec=$(checkout "$path" 2>/dev/null); then
       IFS=$'\t' read -r t r u <<<"$spec"
       includes+=("$r" "$u")
       pending+=("$t")
+    elif [ "${path#"$HOME"/}" != "$path" ] &&
+      r=$(awk -v p="${path#"$HOME"/}" '$2 == p { print $1; exit }' "$checkouts" 2>/dev/null) && [ -n "$r" ]; then
+      # Not one of your checkouts, but the registry knows the repository
+      # that belongs there (/etc/devbox/checkouts). Its own includes are
+      # found once the agent has the clone, so they aren't followed here.
+      includes+=("${path#"$HOME"/}" "https://github.com/$r.git")
     else
-      echo "devbox-agent: agent won't get $path, which $top/.flox includes." \
-        "Flox still activates (manifest.lock holds the include), but agent's git" \
-        "hooks can't reach it. Make it a git checkout to fix that." >&2
+      echo "devbox-agent: agent won't get $path, which $top/.flox includes:" \
+        "it isn't one of your git checkouts, and /etc/devbox/checkouts doesn't" \
+        "name a repository for it. Flox still activates (manifest.lock holds the" \
+        "include), but agent's git hooks can't reach it." >&2
     fi
   done < <(sed -nE -e '/^[[:space:]]*#/d' \
     -e 's/.*[{,][[:space:]]*dir[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$manifest")
