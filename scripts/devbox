@@ -5,6 +5,7 @@
 #   devbox down      delete the VM; the data disk stays
 #   devbox status    the VM, its data disk and its Teleport node
 #   devbox ssh [..]  tsh ssh dev@devbox, passing any extra arguments
+#   devbox check     smoke-test the box's auth and tools (devbox-check on the VM)
 #   devbox snapshot  take an on-demand snapshot of the data disk
 #   devbox tailnet   the box's Rex server on your tailnet: status, or the sign-in link
 #
@@ -85,8 +86,13 @@ up() {
   for _ in $(seq 1 90); do
     if err="$(tsh ssh "$LOGIN@$NAME" true 2>&1)"; then
       echo " ready."
-      echo "Connect: devbox ssh   (or tsh ssh $LOGIN@$NAME)"
-      return 0
+      echo "Checking auth and tools once the boot script finishes (devbox check)..."
+      if check --wait; then
+        echo "Connect: devbox ssh   (or tsh ssh $LOGIN@$NAME)"
+        return 0
+      fi
+      echo "$NAME is up, but devbox check failed (above). Connect to look: devbox ssh" >&2
+      return 1
     fi
     echo -n "."
     sleep 10
@@ -123,6 +129,11 @@ snapshot() {
   echo "Snapshot $snap created."
 }
 
+# devbox-check on the VM (modules/gcp/workspace/devbox-check.sh), as root.
+check() {
+  tsh ssh "$LOGIN@$NAME" sudo /usr/local/sbin/devbox-check "$@"
+}
+
 tailnet() {
   tsh ssh "$LOGIN@$NAME" \
     'XDG_RUNTIME_DIR=/run/user/$(id -u) ~/.local/bin/rex server status 2>&1 | grep -iE "tailscale|authenticate|ts\.net"'
@@ -131,7 +142,7 @@ tailnet() {
 cmd="${1:-status}"
 shift || true
 case "$cmd" in
-  up | down | status | ssh | snapshot | tailnet) preflight "$cmd" ;;
+  up | down | status | ssh | check | snapshot | tailnet) preflight "$cmd" ;;
 esac
 case "$cmd" in
   up) up ;;
@@ -139,6 +150,7 @@ case "$cmd" in
   status) status ;;
   ssh) exec tsh ssh "$@" "$LOGIN@$NAME" ;;
   snapshot) snapshot ;;
+  check) check "$@" ;;
   tailnet) tailnet ;;
   *) sed -n '2,12p' "$0" >&2; exit 2 ;;
 esac
