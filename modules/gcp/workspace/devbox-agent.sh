@@ -2,6 +2,8 @@
 # devbox-agent: run things as an agent user, never as you.
 #
 #   devbox-agent [--as NAME]                   a login shell as an agent user, in its home
+#                                              (/etc/devbox/agent-shell, with your
+#                                              shell's look: agent-shell-files)
 #   devbox-agent [--as NAME] CMD...            CMD as an agent user, in its home
 #   devbox-agent [--as NAME] -C DIR [CMD...]   CMD (default: claude) in the agent
 #                                              user's own clone of your checkout
@@ -76,6 +78,22 @@ set_identity() {
   identity=$1
 }
 
+# Your shell's look, for the agent's interactive shells: the paths in
+# /etc/devbox/agent-shell-files (var.agent_shell_files: prompt, plugins,
+# themes), copied from your home into the agent's at each launch. One way
+# only, and tar keeps symlinks as links, so nothing they point at comes along.
+sync_shell_files() {
+  local f files=()
+  [ -r /etc/devbox/agent-shell-files ] || return 0
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -e "$HOME/$f" ] && files+=("$f")
+  done </etc/devbox/agent-shell-files
+  [ ${#files[@]} -gt 0 ] || return 0
+  tar -C "$HOME" -cf - -- "${files[@]}" 2>/dev/null |
+    sudo -u "$agent_user" -- tar -C "$agent_home" -xf - --no-same-owner --no-same-permissions ||
+    echo "devbox-agent: couldn't copy your shell's look into $agent_user's home" >&2
+}
+
 run_as_agent() {
   cd /
   exec sudo -u "$agent_user" -- env -i HOME="$agent_home" USER="$agent_user" LOGNAME="$agent_user" \
@@ -86,7 +104,8 @@ run_as_agent() {
 
 if [ "${1:-}" != -C ]; then
   set_identity "${identity:-$(cat /etc/devbox/agent-default)}"
-  [ $# -gt 0 ] || set -- bash -l
+  sync_shell_files
+  [ $# -gt 0 ] || set -- "$(cat /etc/devbox/agent-shell 2>/dev/null || echo /bin/bash)" -l
   run_as_agent "$@"
 fi
 
@@ -132,6 +151,7 @@ if [ -z "$identity" ]; then
 fi
 set_identity "$identity"
 echo "devbox-agent: running as $agent_user (identity $identity)" >&2
+sync_shell_files
 
 # The checkouts the Flox environment includes by path (`{ dir = "..." }`,
 # relative to the repo), and theirs in turn, as REL URL pairs.

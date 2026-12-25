@@ -490,6 +490,14 @@ DEVBOX_BASE_PROFILE
 # (devbox-base, ~/.local/bin, snaps), and dev's dotfiles at the first
 # interactive login, before ~/.zshrc is read (devbox-dotfiles.sh).
 echo '${dev_dotfiles}' > /etc/devbox/dev-dotfiles
+# The agents' interactive shell, and what devbox-agent copies from your home
+# into theirs (var.agent_shell_files): one relative path per line.
+echo '${agent_shell}' > /etc/devbox/agent-shell
+cat > /etc/devbox/agent-shell-files <<'AGENT_SHELL_FILES'
+%{ for f in agent_shell_files ~}
+${f}
+%{ endfor ~}
+AGENT_SHELL_FILES
 cat > /usr/local/bin/devbox-dotfiles <<'DEVBOX_DOTFILES'
 ${devbox_dotfiles}
 DEVBOX_DOTFILES
@@ -501,6 +509,9 @@ devbox_zsh_skip_base=1
 emulate sh -c '. /etc/profile'
 unset devbox_zsh_skip_base
 . /etc/profile.d/devbox-0-base.sh
+# devbox-base went first on PATH just now: put the agents' credential
+# wrappers back in front, as /etc/profile does for bash.
+[[ -r /etc/profile.d/devbox-agent-github.sh ]] && emulate sh -c '. /etc/profile.d/devbox-agent-github.sh'
 if [[ -o interactive && -t 0 && $USER == dev && ! -d ~/.local/share/chezmoi/.git ]]; then
   /usr/local/bin/devbox-dotfiles
 fi
@@ -553,6 +564,10 @@ rm -f /home/dev/.local/bin/claude
 # devbox-base; ~/.local/bin is first on PATH and would win).
 %{ for a in agents ~}
 rm -f ${a.home}/.local/bin/claude
+# Their interactive shell, and an empty ~/.zshenv so zsh's new-user wizard
+# never stops one (devbox-agent copies their ~/.zshrc in).
+usermod --shell ${agent_shell} ${a.user}
+[ -e ${a.home}/.zshenv ] || install -o ${a.user} -g ${a.user} -m 0644 /dev/null ${a.home}/.zshenv
 %{ endfor ~}
 
 # Claude Code's managed settings (every user on the box): a SessionStart hook

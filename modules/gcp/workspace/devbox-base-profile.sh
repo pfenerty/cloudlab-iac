@@ -16,6 +16,7 @@ if [ -z "${devbox_zsh_skip_base:-}" ] &&
     cp "$devbox_src/env.json" "$devbox_dst/.flox/"
     cp "$devbox_src/env/manifest.toml" "$devbox_src/env/manifest.lock" "$devbox_dst/.flox/env/"
   fi
-  eval "$(flox activate -d "$devbox_dst" -m run)"
+  # -q: no "You are now using..." at every login; errors still show.
+  eval "$(flox -q activate -d "$devbox_dst" -m run)"
   unset devbox_src devbox_dst
 fi
