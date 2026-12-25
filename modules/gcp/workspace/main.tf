@@ -146,6 +146,7 @@ resource "google_compute_instance_template" "this" {
       default_agent             = var.agent_default_identity
       devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
+      devbox_check              = trimsuffix(file("${path.module}/devbox-check.sh"), "\n")
       checkouts                 = local.checkouts
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")

@@ -1,0 +1,140 @@
+#!/bin/bash
+# devbox-check [--wait]: smoke-test the workspace's auth and tools.
+#
+# Run as root (it re-runs itself through sudo): `scripts/devbox up` runs it
+# once the box accepts sessions, and `devbox check` on the Mac runs it on
+# demand. --wait first waits for the boot script to finish. For each agent
+# identity it re-runs itself as that identity's user, in a login shell, so it
+# sees what the agent sees, and checks:
+#
+#   - the metadata server is refused (the VM's own Google identity)
+#   - gh goes through the wrapper and its token reaches GitHub
+#   - Google: a token, and that it is the identity's own service account
+#   - Kubernetes: kubectl can read pods and can't read Secrets
+#   - the tools resolve
+#
+# And for the box: the boot script succeeded, Teleport and every tbot run,
+# the metadata firewall covers the agents group and Nix's build users, and
+# only root is a Nix trusted user. Prints ok / warn / FAIL per check and exits
+# 1 on any FAIL. Never prints a credential.
+set -uo pipefail
+
+# Tools every session needs, and those the base environment will bring
+# (lab-n4z): missing ones fail and warn respectively.
+required_tools="git gh flox claude"
+wanted_tools="bd kubectl tkn flux gcloud"
+
+out() { printf '  %-5s %s\n' "$1" "$2"; }
+
+# --- As an agent user: devbox-check --as-agent NAME ------------------------
+if [ "${1:-}" = --as-agent ]; then
+  name=$2
+  cd /tmp || exit 1
+
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Metadata-Flavor: Google' \
+    http://169.254.169.254/computeMetadata/v1/ 2>/dev/null)
+  if [ "${code:-000}" = 000 ]; then out ok "metadata server refused"
+  else out FAIL "metadata server answered (HTTP $code): the VM's identity is reachable"; fi
+
+  if [ "$(command -v gh)" = /usr/local/lib/devbox-agent/bin/gh ]; then
+    if n=$(gh api installation/repositories --jq .total_count 2>/dev/null) && [ "${n:-0}" -gt 0 ]; then
+      out ok "GitHub: App token through Octo STS (repositories: $n)"
+    else
+      out FAIL "GitHub: gh got no working token (devbox-github-token)"
+    fi
+  else
+    out FAIL "GitHub: gh is $(command -v gh || echo missing), not the devbox wrapper"
+  fi
+
+  if ! command -v gcloud >/dev/null; then
+    out warn "Google: gcloud not on PATH"
+  elif tok=$(gcloud auth print-access-token 2>/dev/null) && [ -n "$tok" ]; then
+    email=$(curl -s -m 10 --data-urlencode "access_token=$tok" https://oauth2.googleapis.com/tokeninfo |
+      jq -r '.email // empty' 2>/dev/null)
+    unset tok
+    case $email in
+      "devbox-agent-$name@"*) out ok "Google: token for $email" ;;
+      *) out FAIL "Google: token is for ${email:-an unknown account}, not devbox-agent-$name@" ;;
+    esac
+  else
+    out FAIL "Google: gcloud got no token (workload identity federation)"
+  fi
+
+  if [ -z "${KUBECONFIG:-}" ]; then
+    out ok "Kubernetes: none for this identity"
+  elif ! command -v kubectl >/dev/null; then
+    out warn "Kubernetes: kubectl not on PATH (lab-n4z)"
+  else
+    pods=$(kubectl auth can-i get pods -A 2>/dev/null)
+    secrets=$(kubectl auth can-i get secrets -A 2>/dev/null)
+    if [ "$pods" = yes ] && [ "$secrets" = no ]; then out ok "Kubernetes: reads pods, not Secrets"
+    else out FAIL "Kubernetes: can-i get pods=${pods:-error}, get secrets=${secrets:-error}"; fi
+  fi
+
+  missing=""
+  for t in $required_tools; do command -v "$t" >/dev/null || missing+=" $t"; done
+  if [ -z "$missing" ]; then out ok "tools: $required_tools"
+  else out FAIL "tools missing:$missing"; fi
+  missing=""
+  for t in $wanted_tools; do command -v "$t" >/dev/null || missing+=" $t"; done
+  [ -z "$missing" ] || out warn "tools not on PATH outside a repo:$missing (lab-n4z)"
+  exit 0
+fi
+
+# --- As root -----------------------------------------------------------------
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+
+if [ "${1:-}" = --wait ]; then
+  for _ in $(seq 1 120); do
+    [ "$(systemctl show -p ActiveState --value google-startup-scripts.service)" = activating ] || break
+    sleep 10
+  done
+fi
+
+results=$(mktemp)
+trap 'rm -f "$results"' EXIT
+
+{
+  echo "box"
+  state=$(systemctl show -p ActiveState --value google-startup-scripts.service)
+  result=$(systemctl show -p Result --value google-startup-scripts.service)
+  case "$state $result" in
+    "inactive success") out ok "boot script finished" ;;
+    activating*) out FAIL "boot script still running (try devbox-check --wait)" ;;
+    *) out FAIL "boot script: $state, $result (journalctl -u google-startup-scripts)" ;;
+  esac
+  if systemctl is-active -q teleport; then out ok "Teleport node running"
+  else out FAIL "Teleport node not running"; fi
+
+  nixbld=$(getent group nixbld | cut -d: -f3)
+  for g in agents "${nixbld:-30000}"; do
+    label=$g
+    [ "$g" = agents ] || label="nixbld ($g)"
+    if iptables -C OUTPUT -m owner --gid-owner "$g" --suppl-groups -d 169.254.169.254 -j REJECT 2>/dev/null &&
+      ip6tables -C OUTPUT -m owner --gid-owner "$g" --suppl-groups -d fd20:ce::254 -j REJECT 2>/dev/null; then
+      out ok "metadata firewall covers $label"
+    else
+      out FAIL "metadata firewall misses $label"
+    fi
+  done
+  if command -v nix >/dev/null; then
+    trusted=$(nix --extra-experimental-features nix-command config show trusted-users 2>/dev/null)
+    if [ "$trusted" = root ]; then out ok "Nix trusted-users: root only"
+    else out FAIL "Nix trusted-users: ${trusted:-unknown}"; fi
+  else
+    out warn "Nix not installed (yet?)"
+  fi
+
+  while read -r name user _; do
+    echo "identity $name ($user)"
+    if systemctl is-active -q "devbox-agent-$name-tbot"; then out ok "tbot running"
+    else out FAIL "tbot devbox-agent-$name-tbot not running"; fi
+    runuser -l "$user" -c "$(printf '%q --as-agent %q' "$(readlink -f "$0")" "$name")" 2>/dev/null ||
+      out FAIL "couldn't run the checks as $user"
+  done </etc/devbox/agent-identities
+} | tee "$results"
+
+fails=$(grep -c '^  FAIL' "$results")
+warns=$(grep -c '^  warn' "$results")
+echo "devbox-check: $fails failed, $warns warnings"
+[ "$fails" -eq 0 ]
