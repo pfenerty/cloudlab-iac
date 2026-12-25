@@ -4,7 +4,10 @@
 # shipped lock changes; the packages are shared in the Nix store. A repo's
 # own environment activates on top. Named to run before the devbox-agent-*
 # scripts, which put the agents' credential wrappers back in front.
-if [ -r /etc/devbox/env/devbox-base/.flox/env/manifest.lock ] && command -v flox >/dev/null 2>&1; then
+# zsh logins source this natively (/etc/zsh/zprofile), not inside the
+# sh-emulated /etc/profile: Flox's activation for zsh needs zsh's own syntax.
+if [ -z "${devbox_zsh_skip_base:-}" ] &&
+  [ -r /etc/devbox/env/devbox-base/.flox/env/manifest.lock ] && command -v flox >/dev/null 2>&1; then
   devbox_src=/etc/devbox/env/devbox-base/.flox
   devbox_dst=$HOME/.local/state/devbox-base
   if ! cmp -s "$devbox_src/env/manifest.lock" "$devbox_dst/.flox/env/manifest.lock"; then

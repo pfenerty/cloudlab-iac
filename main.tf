@@ -69,6 +69,11 @@ module "workspace" {
     signing_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhE52ErCLPzPxXB/HSo8NjwR92Mm/vu52KZE0b4yHD9"
   }
 
+  # Your shell on the box: zsh with your chezmoi dotfiles, applied at your
+  # first login with a forwarded agent. Their tools come from devbox-base.
+  dev_shell    = "/usr/bin/zsh"
+  dev_dotfiles = "pfenerty/dotfiles"
+
   # GitHub for agents: Octo STS trades each identity's Teleport JWT for a
   # token of the cloudlab-agents App, limited to the identity's trust policy
   # (github.tf). github.tf also makes the App's PRs need your approval.
