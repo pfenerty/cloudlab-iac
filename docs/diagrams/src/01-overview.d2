@@ -1,0 +1,143 @@
+...@../theme
+
+direction: right
+
+title: |md
+  # Cloud lab: everything dials out to Teleport
+  Only the Teleport proxy accepts inbound connections (443). The devbox and the homelab cluster hold reverse tunnels to it.
+| {near: top-center}
+
+# Column 1: you, and the one DNS record you use
+you: "YOU" {
+  class: zone
+  mac: "Mac\ntsh · Rex · Zed" {
+    class: node
+    icon: ../icons/lucide-laptop.svg
+  }
+  phone: "iPhone\nRex" {
+    class: node
+    icon: ../icons/lucide-smartphone.svg
+  }
+}
+dns: "CLOUDFLARE DNS" {
+  class: external
+  rec: "teleport.pfenerty.dev\nDNS-only A record" {
+    class: node
+    icon: ../icons/cloudflare.svg
+  }
+}
+
+
+# Column 2: Google Cloud
+gcp: "GOOGLE CLOUD  ·  pfenerty-cloudlab  ·  us-central1" {
+  class: gcp
+
+  tp: "teleport VPC  ·  443 in, IAP SSH" {
+    class: zone
+    teleport: "Teleport\nauth + proxy" {
+      class: node
+      icon: ../icons/teleport.svg
+    }
+    stores: "" {
+      style: {fill: transparent; stroke: transparent}
+      direction: down
+      firestore: "Firestore\nstate, audit" {
+        class: node
+        icon: ../icons/gcp-firestore.svg
+      }
+      gcs: "Cloud Storage\nrecordings" {
+        class: node
+        icon: ../icons/gcp-cloud-storage.svg
+      }
+    }
+    teleport -> stores.firestore {class: support}
+    teleport -> stores.gcs {class: support}
+  }
+
+  ws: "workspace VPC  ·  no inbound rules" {
+    class: zone
+    devbox: "devbox VM\nspot Arm · idles off" {
+      class: node
+      icon: ../icons/gcp-compute-engine.svg
+    }
+    agents: "agent users\none per identity" {
+      class: node
+      icon: ../icons/claude.svg
+    }
+    disk: "data disk\n/home · Docker" {
+      class: node
+      icon: ../icons/lucide-hard-drive.svg
+    }
+    devbox -> agents: "devbox-agent" {class: support}
+    devbox -> disk: "mounts" {class: support}
+  }
+
+  creds: "agent credentials  ·  no keys on the VM" {
+    class: zone
+    wif: "Workload identity\n→ Google tokens" {
+      class: node
+      icon: ../icons/gcp-workload-identity-pool.svg
+    }
+    sts: "Octo STS\n→ GitHub tokens" {
+      class: node
+      icon: ../icons/gcp-cloud-run.svg
+    }
+    kms: "KMS\nApp key" {
+      class: node
+      icon: ../icons/gcp-key-management-service.svg
+    }
+    sts -> kms: "signs" {class: support}
+  }
+}
+
+# Column 3: what the lab reaches
+homelab: "HOMELAB  ·  Talos  ·  Flux pulls pfenerty/homelab" {
+  class: home
+  agent: "teleport-agent" {
+    class: node
+    icon: ../icons/teleport.svg
+  }
+  k8s: "Kubernetes API" {
+    class: node
+    icon: ../icons/kubernetes.svg
+  }
+  flux: "Flux\nGitOps" {
+    class: node
+    icon: ../icons/flux.svg
+  }
+  agent -> k8s: "impersonates" {class: support}
+  flux -> k8s: "applies" {class: support}
+}
+github: "GITHUB" {
+  class: external
+  repos: "repos\nhumans-merge" {
+    class: node
+    icon: ../icons/github.svg
+  }
+  policies: ".github\ntrust policies" {
+    class: node
+    icon: ../icons/lucide-file-code.svg
+  }
+}
+anthropic: "ANTHROPIC" {
+  class: external
+  api: "Claude API" {
+    class: node
+    icon: ../icons/claude.svg
+  }
+}
+
+
+# The only inbound path: everything dials Teleport on 443
+you.mac -> gcp.tp.teleport: "tsh · 443" {class: flow}
+gcp.ws.devbox -> gcp.tp.teleport: "reverse tunnel · 443" {class: flow}
+homelab.agent -> gcp.tp.teleport: "reverse tunnel · 443" {class: flow}
+
+# Off the Teleport path
+you.phone -> gcp.ws.devbox: "Rex over tailnet" {class: verify}
+
+# Agents (detail in 02 and 10-14)
+gcp.ws.agents -> gcp.creds: "JWT-SVIDs" {class: support}
+gcp.ws.agents -> github.repos: "push · PRs" {class: support}
+gcp.ws.agents -> anthropic.api: "Claude Code" {class: support}
+gcp.creds.sts -> github.policies: "reads" {class: support}

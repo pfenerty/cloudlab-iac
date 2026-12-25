@@ -1,0 +1,62 @@
+...@../theme
+
+title: |md
+  # What each agent identity may do
+  From agent_identities in main.tf and homelab's RBAC. Green is granted; anything not listed is refused.
+| {near: top-center}
+
+classes: {
+  head: {
+    style: {
+      fill: "#F3F1EE"
+      stroke: "#E6E2DC"
+      font-size: 12
+      font-color: "#8C857B"
+      bold: true
+    }
+  }
+  rowhead: {
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#E6E2DC"
+      font-size: 13
+      font-color: "#475569"
+      bold: true
+    }
+  }
+}
+
+m: "" {
+  style: {fill: transparent; stroke: transparent}
+  grid-rows: 4
+  grid-columns: 6
+  grid-gap: 10
+
+  h0: "IDENTITY" {class: head}
+  h1: "DEFAULT FOR REPOS\n(devbox-agent -C)" {class: head}
+  h2: "KUBERNETES · homelab" {class: head}
+  h3: "GITHUB · may change\ncontents + PRs, write" {class: head}
+  h4: "GITHUB · may only read" {class: head}
+  h5: "GOOGLE CLOUD" {class: head}
+
+  r1: "ci-debug\nagent-ci-debug · uid 2001\ndebugs and fixes CI" {class: rowhead}
+  r1c1: "pfenerty/ocidex\npfenerty/apko-cicd\ntektonic-ci/core\ntektonic-ci/cache-gcs\ntektonic-ci/reporter-github" {class: card}
+  r1c2: "teleport:devagent\nread all but Secrets\nwrite only in devagent-debug" {class: grant}
+  r1c3: "pfenerty/ocidex\npfenerty/apko-cicd\ntektonic-ci/core\ntektonic-ci/cache-gcs\ntektonic-ci/reporter-github" {class: grant}
+  r1c4: "pfenerty/planning" {class: grant}
+  r1c5: "devbox-agent-ci-debug@\nreads the Claude secrets" {class: grant}
+
+  r2: "homelab\nagent-homelab · uid 2002\noperates homelab" {class: rowhead}
+  r2c1: "pfenerty/homelab" {class: card}
+  r2c2: "teleport:devagent\n+ teleport:homelab-operator\nreconcile, restart, scale,\ndelete pods and Jobs" {class: grant}
+  r2c3: "pfenerty/homelab" {class: grant}
+  r2c4: "pfenerty/planning" {class: grant}
+  r2c5: "devbox-agent-homelab@\nreads the Claude secrets" {class: grant}
+
+  r3: "every identity\nis refused" {class: rowhead}
+  r3c1: "a repo no identity maps\n(devbox-agent -C refuses)" {class: deny}
+  r3c2: "Secrets, exec outside the sandbox,\nFlux suspend, pod-template edits,\nkube-system, CNPG instance pods" {class: deny}
+  r3c3: "merging: humans-merge needs\nyour code-owner approval" {class: deny}
+  r3c4: "every other repository\n(public ones: anonymous clone)" {class: deny}
+  r3c5: "the VM's own service account\n(metadata server blocked)" {class: deny}
+}

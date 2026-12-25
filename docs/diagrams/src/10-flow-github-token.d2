@@ -1,0 +1,56 @@
+...@../theme
+
+title: |md
+  # Flow: an agent pushes to GitHub
+  No GitHub key on the VM. Each push trades the identity's Teleport JWT-SVID at Octo STS for a 1-hour App token,
+  limited to the repositories and permissions in that identity's trust policy.
+| {near: top-center}
+
+seq: "" {
+  shape: sequence_diagram
+
+  git: "git / gh\nas agent-ci-debug" {class: actor}
+  helper: "devbox-github-token\ncredential helper" {class: actor}
+  tbot: "tbot\n(root)" {class: actor}
+  sts: "Octo STS\nCloud Run" {class: actor-gcp}
+  tp: "Teleport\nissuer + JWKS" {class: actor}
+  kms: "Cloud KMS\nApp key" {class: actor-gcp}
+  gh: "GitHub" {class: actor}
+
+  tbot -> helper: "keeps JWT-SVID fresh, aud = Octo STS\n/run/devbox-agent-ci-debug/github (0700)" {class: support}
+
+  ask: "1  ask" {
+    class: phase
+    git -> helper: "credential for pfenerty/ocidex" {class: flow}
+    helper.n1: "token cached? (50 min, /run/user/2001)\nyes: return it, skip to 4" {class: seqnote}
+  }
+
+  exchange: "2  exchange" {
+    class: phase
+    helper -> sts: "GET /sts/exchange?scope=pfenerty&identity=ci-debug\nBearer: JWT-SVID" {class: flow}
+    sts -> tp: "issuer allowed? fetch JWKS, check signature,\naudience = my own domain" {class: verify}
+    sts -> gh: "read pfenerty/.github: chainguard/ci-debug.sts.yaml" {class: support}
+    sts.n2: "policy's subject == spiffe://teleport.pfenerty.dev\n/devbox/agent/ci-debug ?" {class: seqnote}
+  }
+
+  mint: "3  mint" {
+    class: phase
+    sts -> kms: "sign App JWT (key never leaves KMS)" {class: support}
+    sts -> gh: "installation token, only the policy's repos\nand permissions (contents, pull_requests: write)" {class: flow}
+    gh -> sts: "token, 1 hour" {class: flow}
+    sts -> helper: "token" {class: flow}
+    helper -> git: "token" {class: flow}
+  }
+
+  use: "4  use" {
+    class: phase
+    git -> gh: "push branch, gh pr create (requests your review)" {class: flow}
+    gh.n3: "humans-merge ruleset:\nonly your approval merges" {class: seqnote}
+  }
+
+  refused: "a repo outside the policy" {
+    class: phase
+    git -> gh: "push pfenerty/homelab with the same token" {class: blocked}
+    gh -> git: "403: Permission denied to cloudlab-agents[bot]" {class: blocked}
+  }
+}

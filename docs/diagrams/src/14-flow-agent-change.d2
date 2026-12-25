@@ -1,0 +1,46 @@
+...@../theme
+
+title: |md
+  # Flow: how an agent's change lands
+  Agents push branches and open PRs; only your approval merges. In code repos, CI runs on homelab through
+  Pipelines-as-Code; in homelab itself, Flux applies what you merge. Agents can watch and nudge, never bypass.
+| {near: top-center}
+
+seq: "" {
+  shape: sequence_diagram
+
+  agent: "Claude\nas an agent identity" {class: actor}
+  gh: "GitHub" {class: actor}
+  you: "you" {class: actor}
+  pac: "Pipelines-as-Code\n+ Tekton · homelab" {class: actor-home}
+  flux: "Flux\nhomelab" {class: actor-home}
+
+  pr: "1  propose" {
+    class: phase
+    agent -> gh: "push branch, open PR as cloudlab-agents[bot]\n(1h Octo STS token)" {class: flow}
+    gh -> you: "review requested (CODEOWNERS)" {class: support}
+  }
+
+  ci: "2  CI  ·  code repos (ocidex, apko-cicd, tektonic-ci)" {
+    class: phase
+    gh -> pac: "PR event" {class: flow}
+    pac.n1: "PipelineRun from the repo's own .tekton" {class: seqnote}
+    agent -> pac: "read PipelineRuns and logs\n(kubectl through Teleport, teleport:devagent)" {class: support}
+    agent -> gh: "push a fix, or comment /retest" {class: flow}
+    gh -> pac: "re-run: only what the repository defines" {class: flow}
+  }
+
+  merge: "3  merge" {
+    class: phase
+    agent -> gh: "gh pr merge" {class: blocked}
+    gh -> agent: "refused: humans-merge needs a code-owner approval;\nApps can't be code owners" {class: blocked}
+    you -> gh: "approve and merge" {class: flow}
+  }
+
+  apply: "4  apply  ·  pfenerty/homelab" {
+    class: phase
+    flux -> gh: "pull main" {class: flow}
+    flux.n2: "applies the change to the cluster" {class: seqnote}
+    agent -> flux: "flux reconcile, verify (teleport:homelab-operator)" {class: support}
+  }
+}

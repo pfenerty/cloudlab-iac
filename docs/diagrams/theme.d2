@@ -1,0 +1,240 @@
+# Shared look for every diagram here. Import at the top of a diagram with
+#   ...@../theme
+# Palette: soft slate text, warm stone panels, pale blue for Google Cloud,
+# periwinkle for the flow a diagram is about. Fonts (Commit Mono) are passed
+# by render.sh.
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 40
+    theme-overrides: {
+      N1: "#475569"
+      N2: "#64748B"
+      N3: "#94A0B0"
+      N4: "#CBD2DC"
+      N5: "#E6E2DC"
+      N6: "#F3F1EE"
+      N7: "#FFFFFF"
+      B1: "#6A72C4"
+      B2: "#9AA3E6"
+      B3: "#E6E2DC"
+      B4: "#F3F1EE"
+      B5: "#FAF9F7"
+      B6: "#FFFFFF"
+      AA2: "#6D8DBF"
+      AA4: "#C9D9F2"
+      AA5: "#F5F8FD"
+      AB4: "#E6E2DC"
+      AB5: "#FAF9F7"
+    }
+  }
+}
+
+classes: {
+  # An icon with its label underneath: the building block of architecture views.
+  node: {
+    shape: image
+    width: 44
+    height: 44
+    style: {
+      font-size: 13
+      font-color: "#475569"
+    }
+  }
+  # Plain text card, for things with no icon (a policy, a group, a rule).
+  card: {
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#E6E2DC"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 12
+      font-color: "#475569"
+    }
+  }
+  # Something an identity may do: green-tinted.
+  grant: {
+    style: {
+      fill: "#F3FAF5"
+      stroke: "#C7E3CF"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 12
+      font-color: "#4F7A5C"
+    }
+  }
+  # Something that is refused or blocked: rose-tinted.
+  deny: {
+    style: {
+      fill: "#FDF4F4"
+      stroke: "#EFCACA"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 12
+      font-color: "#A35D5D"
+    }
+  }
+
+  # Boundaries
+  gcp: {
+    label.near: top-left
+    style: {
+      fill: "#F5F8FD"
+      stroke: "#C9D9F2"
+      stroke-dash: 4
+      stroke-width: 1.5
+      border-radius: 16
+      font-size: 12
+      font-color: "#6D8DBF"
+      bold: true
+    }
+  }
+  zone: {
+    label.near: top-left
+    style: {
+      fill: "#FAF9F7"
+      stroke: "#E6E2DC"
+      stroke-width: 1
+      border-radius: 14
+      font-size: 12
+      font-color: "#8C857B"
+      bold: true
+    }
+  }
+  # A zone inside a zone, one step lighter.
+  inner: {
+    label.near: top-left
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#E6E2DC"
+      stroke-width: 1
+      border-radius: 12
+      font-size: 11
+      font-color: "#8C857B"
+      bold: true
+    }
+  }
+  external: {
+    label.near: top-left
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#E6E2DC"
+      stroke-width: 1
+      border-radius: 14
+      font-size: 12
+      font-color: "#8C857B"
+      bold: true
+    }
+  }
+  home: {
+    label.near: top-left
+    style: {
+      fill: "#F8F6FC"
+      stroke: "#DCD5EE"
+      stroke-dash: 4
+      stroke-width: 1.5
+      border-radius: 16
+      font-size: 12
+      font-color: "#8577B5"
+      bold: true
+    }
+  }
+
+  # Edges
+  flow: {
+    style: {
+      stroke: "#9AA3E6"
+      stroke-width: 2
+      font-size: 12
+      font-color: "#6A72C4"
+    }
+  }
+  support: {
+    style: {
+      stroke: "#CBD2DC"
+      stroke-width: 1.5
+      font-size: 11
+      font-color: "#94A0B0"
+    }
+  }
+  verify: {
+    style: {
+      stroke: "#CBD2DC"
+      stroke-width: 1.5
+      stroke-dash: 5
+      font-size: 11
+      font-color: "#94A0B0"
+    }
+  }
+  blocked: {
+    style: {
+      stroke: "#E8B4B4"
+      stroke-width: 1.5
+      stroke-dash: 3
+      font-size: 11
+      font-color: "#B77474"
+    }
+  }
+
+  # Sequence diagrams
+  actor: {
+    style: {
+      fill: "#FFFFFF"
+      stroke: "#E6E2DC"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 13
+      font-color: "#475569"
+      bold: true
+    }
+  }
+  actor-gcp: {
+    style: {
+      fill: "#F5F8FD"
+      stroke: "#C9D9F2"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 13
+      font-color: "#5B7AAB"
+      bold: true
+    }
+  }
+  actor-home: {
+    style: {
+      fill: "#F8F6FC"
+      stroke: "#DCD5EE"
+      stroke-width: 1
+      border-radius: 8
+      font-size: 13
+      font-color: "#7466A6"
+      bold: true
+    }
+  }
+  phase: {
+    style: {
+      fill: "#FAF9F7"
+      stroke: "#E6E2DC"
+      font-size: 12
+      font-color: "#8C857B"
+      bold: true
+    }
+  }
+  # A note on a sequence-diagram lifeline: actor.n1: "text" {class: seqnote}
+  seqnote: {
+    style: {
+      fill: "#FFFDF8"
+      stroke: "#E6E2DC"
+      font-size: 11
+      font-color: "#8C857B"
+    }
+  }
+  note: {
+    shape: text
+    style: {
+      font-size: 11
+      font-color: "#94A0B0"
+      italic: true
+    }
+  }
+}
