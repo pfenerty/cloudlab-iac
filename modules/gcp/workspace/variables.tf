@@ -163,6 +163,21 @@ variable "agent_kubernetes_groups" {
   description = "A plain-language description of what each Kubernetes group may do, by group name, for the access summary each agent's Claude is given (/etc/devbox/agent-access/<name>.md). Keep it in step with the cluster's RBAC; agents are also told to check with kubectl auth can-i --list. A group without one is listed by name only."
 }
 
+variable "checkouts" {
+  type = map(object({
+    # Where the clone goes, relative to a home directory (dev's and each
+    # agent user's alike), e.g. code/ocidex. Flox includes by path
+    # ({ dir = "../common" }) resolve against this layout.
+    path = string
+  }))
+  default     = {}
+  description = "Where each GitHub repository (OWNER/REPO) is cloned on the workspace, by key. Every repository an agent identity is the default for gets code/<repo> unless listed here; list the others its Flox environments include (e.g. pfenerty/planning at code/common). Written to /etc/devbox/checkouts for devbox-agent, devbox up --repo and the workspace image."
+  validation {
+    condition     = alltrue([for r, c in var.checkouts : can(regex("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$", r)) && can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", c.path)) && !strcontains("/${c.path}/", "/../") && !strcontains("/${c.path}/", "/./")])
+    error_message = "checkouts keys are OWNER/REPO; paths are relative (no leading /, no . or .. parts)."
+  }
+}
+
 variable "agent_default_identity" {
   type        = string
   description = "The identity devbox-agent runs as for a plain shell or command (no -C), unless told otherwise (--as). A key of agent_identities."

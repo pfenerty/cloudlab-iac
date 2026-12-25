@@ -133,7 +133,15 @@ ${a.user} ${r} ${p}
 %{ endfor ~}
 POLICIES
 echo ${default_agent} > /etc/devbox/agent-default
-chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-repos /etc/devbox/agent-github-policies /etc/devbox/agent-default
+# Where each repository is cloned, relative to a home: OWNER/REPO PATH per
+# line (var.checkouts). devbox-agent resolves Flox includes through it when
+# you have no checkout of one; devbox up --repo and the image read it too.
+cat > /etc/devbox/checkouts <<'CHECKOUTS'
+%{ for r, path in checkouts ~}
+${r} ${path}
+%{ endfor ~}
+CHECKOUTS
+chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-repos /etc/devbox/agent-github-policies /etc/devbox/agent-default /etc/devbox/checkouts
 
 # Each identity's access summary (agent-access.md.tftpl): what it can reach in
 # Kubernetes, GitHub and Google Cloud, and how. The SessionStart hook gives it
