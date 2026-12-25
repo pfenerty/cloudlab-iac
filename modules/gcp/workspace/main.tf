@@ -138,6 +138,7 @@ resource "google_compute_instance_template" "this" {
       devbox_agent              = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
       default_agent             = var.agent_default_identity
       devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
+      devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
       dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")

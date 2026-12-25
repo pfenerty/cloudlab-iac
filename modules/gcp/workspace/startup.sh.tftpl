@@ -162,7 +162,10 @@ DEVBOX_AGENT
 cat > /usr/local/bin/devbox-agent-workspace <<'DEVBOX_AGENT_WORKSPACE'
 ${devbox_agent_workspace}
 DEVBOX_AGENT_WORKSPACE
-chmod 0755 /usr/local/bin/devbox-agent /usr/local/bin/devbox-agent-workspace
+cat > /usr/local/bin/devbox-agent-env <<'DEVBOX_AGENT_ENV'
+${devbox_agent_env}
+DEVBOX_AGENT_ENV
+chmod 0755 /usr/local/bin/devbox-agent /usr/local/bin/devbox-agent-workspace /usr/local/bin/devbox-agent-env
 
 # Start dev's user services (the Rex server, from `rex server install`) at
 # boot without a login. systemd keeps this flag on the boot disk, so every
@@ -707,12 +710,35 @@ esac
 repo=$(git remote get-url origin 2>/dev/null | sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)$#\1#p')
 GH_TOKEN=$(/usr/local/lib/devbox-agent/bin/devbox-github-token $repo) || exit 1
 export GH_TOKEN
-exec /usr/bin/gh "$@"
+# The real gh: the first on PATH after this wrapper's own directory, so a
+# Flox environment's pinned gh is the one that runs; else Ubuntu's.
+self=$(dirname "$(readlink -f "$0")")
+real=/usr/bin/gh
+IFS=: read -ra dirs <<<"$PATH"
+for d in "$${dirs[@]}"; do
+  [ "$(readlink -f "$d")" = "$self" ] && continue
+  if [ -x "$d/gh" ]; then real=$d/gh; break; fi
+done
+exec "$real" "$@"
 GH
 chmod 0755 /usr/local/lib/devbox-agent/bin/*
+# First on PATH, moved there if something (a Flox activation) put other
+# directories in front; devbox-agent-env sources this again for that reason.
 cat > /etc/profile.d/devbox-agent-github.sh <<'PROFILE'
 if id -nG | grep -qw agents; then
-  case ":$PATH:" in *:/usr/local/lib/devbox-agent/bin:*) ;; *) PATH="/usr/local/lib/devbox-agent/bin:$PATH" ;; esac
+  devbox_d=/usr/local/lib/devbox-agent/bin
+  devbox_p=$devbox_d
+  devbox_ifs=$IFS
+  IFS=:
+  set -f
+  for devbox_x in $PATH; do
+    [ "$devbox_x" = "$devbox_d" ] || devbox_p="$devbox_p:$devbox_x"
+  done
+  set +f
+  IFS=$devbox_ifs
+  PATH=$devbox_p
+  export PATH
+  unset devbox_d devbox_p devbox_ifs devbox_x
 fi
 PROFILE
 # Agent users' git: HTTPS through the helper, ssh remotes rewritten to HTTPS.
