@@ -1,0 +1,46 @@
+...@../theme
+
+title: |md
+  # Flow: an agent runs kubectl against homelab
+  The cluster never accepts a connection from outside: its teleport-agent holds a reverse tunnel to Teleport.
+  Teleport impersonates the identity's groups, and homelab's RBAC and admission policy have the final say.
+| {near: top-center}
+
+seq: "" {
+  shape: sequence_diagram
+
+  kubectl: "kubectl\nas agent-homelab" {class: actor}
+  tbot: "tbot\n(root)" {class: actor}
+  tp: "Teleport\nproxy + auth" {class: actor-gcp}
+  agent: "teleport-agent\nhomelab" {class: actor-home}
+  api: "kube-apiserver\nhomelab" {class: actor-home}
+  policy: "RBAC +\nadmission policy" {class: actor-home}
+
+  always: "0  always" {
+    class: phase
+    agent -> tp: "reverse tunnel · 443\njoined with a service-account token (static_jwks)" {class: flow}
+    tbot -> kubectl: "kubeconfig, client cert (1h, renewed)\n~/.kube/config → /run/devbox-agent-homelab/kube" {class: support}
+  }
+
+  connect: "1  connect" {
+    class: phase
+    kubectl -> tp: "TLS 443, client cert of bot devbox-agent-homelab" {class: flow}
+    tp.n1: "role devbox-agent-homelab-kube-homelab:\ncluster=homelab, groups teleport:devagent\n+ teleport:homelab-operator. Audit log names the bot." {class: seqnote}
+    tp -> agent: "over the reverse tunnel" {class: flow}
+    agent -> api: "impersonate: user bot-devbox-agent-homelab,\ngroups teleport:devagent, teleport:homelab-operator" {class: flow}
+  }
+
+  ok: "2a  allowed" {
+    class: phase
+    api -> policy: "annotate ks/ocidex-ci reconcile.fluxcd.io/requestedAt" {class: support}
+    policy -> api: "RBAC yes · policy: only reconcile annotations ✓" {class: flow}
+    api -> kubectl: "kustomization annotated: Flux reconciles" {class: flow}
+  }
+
+  denied: "2b  refused" {
+    class: phase
+    api -> policy: "patch spec.suspend · set image · get secrets" {class: blocked}
+    policy -> api: "homelab-operator-limits denies · RBAC: no Secrets" {class: blocked}
+    api -> kubectl: "Forbidden: by design, not a fault to work around" {class: blocked}
+  }
+}

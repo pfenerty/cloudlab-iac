@@ -1,0 +1,97 @@
+...@../theme
+
+title: |md
+  # How one VM becomes isolated agent identities
+  The VM's Google identity lets each identity's tbot join Teleport, which issues it short-lived credentials.
+
+  Only that identity's Linux user can read them; each relying party decides what it may do. Shown for one identity, `NAME`.
+| {near: top-center}
+
+direction: right
+
+vm: "devbox VM" {
+  class: zone
+
+  meta: "VM service account\nmetadata server" {
+    class: node
+    icon: ../icons/gcp-identity-and-access-management.svg
+  }
+
+  id: "identity NAME" {
+    class: inner
+
+    tbot: "tbot (root)\ndevbox-agent-NAME-tbot" {
+      class: node
+      icon: ../icons/teleport.svg
+    }
+
+    files: "/run/devbox-agent-NAME/  ·  0700, agent-NAME only" {
+      class: inner
+      kube: "kubeconfig\nclient cert" {
+        class: node
+        icon: ../icons/kubernetes.svg
+      }
+      gsvid: "JWT-SVID\naud = Google" {
+        class: node
+        icon: ../icons/lucide-key-round.svg
+      }
+      hsvid: "JWT-SVID\naud = Octo STS" {
+        class: node
+        icon: ../icons/lucide-key-round.svg
+      }
+    }
+
+    user: "agent-NAME\nuid 20xx · group agents\nno sudo, rootless Docker" {
+      class: node
+      icon: ../icons/claude.svg
+    }
+
+    tbot -> files: "writes, renews" {class: support}
+    user -> files: "reads" {class: support}
+  }
+
+  walls: "walls" {
+    class: inner
+    nometa: "metadata server\nrefused for group agents" {class: deny}
+    noother: "other identities' files\nand dev's ssh-agent, gh, gcloud" {class: deny}
+  }
+
+  meta -> id.tbot: "GCP identity token" {class: support}
+  id.user -> walls.nometa: "" {class: blocked}
+  id.user -> walls.noother: "" {class: blocked}
+}
+
+teleport: "TELEPORT" {
+  class: external
+  bot: "bot devbox-agent-NAME\nGCP join: this project,\nzone and service account" {
+    class: node
+    icon: ../icons/teleport.svg
+  }
+  wid: "workload identity\nspiffe://teleport.pfenerty.dev\n/devbox/agent/NAME" {
+    class: card
+  }
+  bot -> wid: "may fetch" {class: support}
+}
+
+rp: "RELYING PARTIES  ·  each decides access in its own config" {
+  class: zone
+
+  k: "Teleport kube proxy → homelab\ngroups: teleport:devagent\n+ the identity's own" {
+    class: node
+    icon: ../icons/kubernetes.svg
+  }
+  g: "Google STS → act as\ndevbox-agent-NAME@\n(workload identity pool)" {
+    class: node
+    icon: ../icons/gcp-workload-identity-pool.svg
+  }
+  h: "Octo STS → GitHub token\npolicy NAME.sts.yaml\n(and NAME-read)" {
+    class: node
+    icon: ../icons/gcp-cloud-run.svg
+  }
+}
+
+vm.id.tbot <-> teleport.bot: "joins with the VM's token  ·  gets certs + SVIDs, hourly" {class: flow}
+
+vm.id.files.kube -> rp.k: "kubectl" {class: flow}
+vm.id.files.gsvid -> rp.g: "gcloud / SDKs" {class: flow}
+vm.id.files.hsvid -> rp.h: "git / gh helper" {class: flow}

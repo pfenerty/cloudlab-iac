@@ -1,0 +1,45 @@
+...@../theme
+
+title: |md
+  # Flow: a devbox's life
+  The VM exists only while it's used. Boot brings up Teleport and the idle timer before anything slow,
+  so a failed later step still leaves a box you can reach and one that powers itself off. The data disk outlives every VM.
+| {near: top-center}
+
+seq: "" {
+  shape: sequence_diagram
+
+  you: "you, on the Mac\nscripts/devbox" {class: actor}
+  gce: "Compute Engine" {class: actor-gcp}
+  vm: "devbox VM\nstartup.sh" {class: actor-gcp}
+  tp: "Teleport" {class: actor-gcp}
+
+  up: "1  devbox up" {
+    class: phase
+    you -> gce: "create VM from the latest template\n(spot c4a-standard-8, Ubuntu arm64)" {class: flow}
+    gce -> vm: "boot, attach data disk" {class: flow}
+  }
+
+  boot: "2  boot, in this order" {
+    class: phase
+    vm.n1: "mount data disk (format only if blank)\nusers: dev (2000), agent-NAME (20xx)\nagents firewall: metadata server blocked" {class: seqnote}
+    vm -> tp: "node joins (GCP join method), reverse tunnel · ~70 s" {class: flow}
+    vm.n2: "idle timer starts" {class: seqnote}
+    vm -> tp: "each identity's tbot joins as bot devbox-agent-NAME" {class: flow}
+    vm.n3: "then the slow parts: Docker, Flox,\nClaude Code, Rex (once per data disk)" {class: seqnote}
+  }
+
+  work: "3  work" {
+    class: phase
+    you -> tp: "tsh ssh dev@devbox  ·  Rex  ·  Zed" {class: flow}
+    tp -> vm: "over the node's tunnel (sessions recorded)" {class: flow}
+    you -> vm: "devbox-agent -C ~/code/ocidex → Claude as agent-ci-debug" {class: support}
+  }
+
+  idle: "4  idle off" {
+    class: phase
+    vm.n4: "every 5 min, busy if: a Teleport session, a foreground\nprogram in a terminal, claude using CPU, load > 0.3,\nor ~/.devbox-keepalive (4 h)" {class: seqnote}
+    vm -> gce: "30 idle minutes, the 12 h cap, or spot preemption:\npower off" {class: flow}
+    gce.n5: "data disk stays (daily snapshots, 7 days)\nnext devbox up = a fresh VM" {class: seqnote}
+  }
+}

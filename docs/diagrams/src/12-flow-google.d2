@@ -1,0 +1,49 @@
+...@../theme
+
+title: |md
+  # Flow: an agent uses Google Cloud
+  No service-account key and no metadata server: Google trusts Teleport's issuer, and each identity
+  may act only as its own service account, devbox-agent-NAME@. Here: reading the Claude Code token at login.
+| {near: top-center}
+
+seq: "" {
+  shape: sequence_diagram
+
+  gcloud: "gcloud / SDK\nas agent-NAME" {class: actor}
+  tbot: "tbot\n(root)" {class: actor}
+  meta: "metadata server\nVM identity" {class: actor-gcp}
+  gsts: "Google STS\npool 'teleport'" {class: actor-gcp}
+  tp: "Teleport\nissuer + JWKS" {class: actor}
+  iam: "IAM Credentials" {class: actor-gcp}
+  sm: "Secret Manager" {class: actor-gcp}
+
+  tbot -> gcloud: "JWT-SVID, aud = the pool's provider\n/run/devbox-agent-NAME/creds (0700)" {class: support}
+  gcloud.n0: "credential config:\n/etc/devbox/agent-NAME-gcp-credentials.json\n(not secret: it points at the JWT file)" {class: seqnote}
+
+  blocked: "not this way" {
+    class: phase
+    gcloud -> meta: "169.254.169.254" {class: blocked}
+    meta -> gcloud: "refused: firewall rule for group agents" {class: blocked}
+  }
+
+  federate: "1  federate" {
+    class: phase
+    gcloud -> gsts: "token exchange, subject token = JWT-SVID" {class: flow}
+    gsts -> tp: "issuer https://teleport.pfenerty.dev/workload-identity:\ndiscovery + JWKS, check signature" {class: verify}
+    gsts.n1: "sub → google.subject;\nonly IDs in the cluster's trust domain" {class: seqnote}
+    gsts -> gcloud: "federated token" {class: flow}
+  }
+
+  impersonate: "2  impersonate" {
+    class: phase
+    gcloud -> iam: "generateAccessToken for devbox-agent-NAME@" {class: flow}
+    iam.n2: "workloadIdentityUser granted to exactly one\nprincipal: spiffe://…/devbox/agent/NAME" {class: seqnote}
+    iam -> gcloud: "access token, 1 hour" {class: flow}
+  }
+
+  use: "3  use" {
+    class: phase
+    gcloud -> sm: "access agent-claude-oauth-token" {class: flow}
+    sm -> gcloud: "value → CLAUDE_CODE_OAUTH_TOKEN, cached 1h in /run/user/UID" {class: flow}
+  }
+}
