@@ -17,6 +17,15 @@ locals {
 # Separate bots keep the identities apart in Teleport too: each holds only its
 # own roles, and the audit log names it.
 locals {
+  # Each identity's Kubernetes groups per cluster: the groups every identity
+  # gets (agent_kubernetes_base), then its own.
+  agent_kubernetes = {
+    for name, i in var.agent_identities : name => {
+      for c in distinct(concat(keys(var.agent_kubernetes_base), keys(i.kubernetes))) :
+      c => distinct(concat(lookup(var.agent_kubernetes_base, c, []), lookup(i.kubernetes, c, [])))
+    }
+  }
+
   agents = {
     for name, i in var.agent_identities : name => {
       user       = "agent-${name}"
@@ -26,8 +35,8 @@ locals {
       token_name = "${var.name}-agent-${name}-gcp"
       run_dir    = "/run/devbox-agent-${name}"
       kube_dir   = "/run/devbox-agent-${name}/kube"
-      kubeconfig = length(i.kubernetes) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
-      kubernetes = i.kubernetes
+      kubeconfig = length(local.agent_kubernetes[name]) > 0 ? "/run/devbox-agent-${name}/kube/kubeconfig.yaml" : ""
+      kubernetes = local.agent_kubernetes[name]
       repos      = i.repos
       # OWNER/REPO => the Octo STS policy whose token covers it.
       github_policies = merge([

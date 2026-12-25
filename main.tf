@@ -82,6 +82,19 @@ module "workspace" {
 
   agent_identities       = local.agent_identities
   agent_default_identity = "ci-debug"
+
+  # Every identity reads all of homelab but Secrets, and may write in the
+  # devagent-debug namespace, a sandbox the identities share (pfenerty/homelab:
+  # apps/teleport-agent/devagent-rbac.yaml, apps/devagent-debug/).
+  agent_kubernetes_base = {
+    homelab = ["teleport:devagent"]
+  }
+  # What each group may do, for the agents' access summaries. Keep these in
+  # step with homelab's RBAC (apps/teleport-agent, apps/devagent-debug).
+  agent_kubernetes_groups = {
+    "teleport:devagent"         = "read everything in the cluster except Secrets (all namespaces: pods and their logs, events, workloads, ConfigMaps, Flux, Tekton and Pipelines-as-Code objects, CRDs, nodes, RBAC). No exec, port-forward or writes outside devagent-debug. In the namespace devagent-debug (a sandbox shared by all agents, with no credentials in it) you may create, change and delete pods, Jobs, CronJobs, Deployments, StatefulSets, ConfigMaps, Secrets, PVCs and ClusterIP Services, and exec, attach, port-forward and kubectl debug there. Pods there must meet Pod Security restricted (runAsNonRoot, allowPrivilegeEscalation false, capabilities drop ALL, seccompProfile RuntimeDefault); a small quota applies (10 pods, 2 CPU / 4Gi requested); they reach other pods, DNS and the internet, not nodes or the LAN. Clean up what you start there. Re-running CI goes through Pipelines-as-Code (push a fix, or comment /retest on the PR), never by creating PipelineRuns."
+    "teleport:homelab-operator" = "operate homelab, don't author it: flux reconcile (no suspend/resume), kubectl rollout restart and scale, delete pods and Jobs so their controllers replace them (not CloudNativePG instance pods), nothing in kube-system or teleport-agent. Real changes go through a PR to pfenerty/homelab that Flux applies."
+  }
 }
 
 # The coding agents' identities. Each is its own Linux user on the workspace
@@ -94,15 +107,12 @@ module "workspace" {
 # here, then applying this root and the Teleport root (teleport/).
 locals {
   agent_identities = {
-    # Debugs, re-runs and fixes CI. Read-only on homelab (ci-debug RBAC in
-    # pfenerty/homelab, apps/teleport-agent); re-runs go through
-    # Pipelines-as-Code. UID 2001 was the single agent user's, so this
-    # identity takes over its home.
+    # Debugs, re-runs and fixes CI. On homelab it has what every identity has
+    # (agent_kubernetes_base: read all but Secrets, plus the devagent-debug
+    # sandbox); re-runs go through Pipelines-as-Code. UID 2001 was the single
+    # agent user's, so this identity takes over its home.
     ci-debug = {
       uid = 2001
-      kubernetes = {
-        homelab = ["teleport:ci-debug"]
-      }
       # devbox-agent -C on these runs as ci-debug.
       repos = [
         "pfenerty/ocidex", "pfenerty/apko-cicd",

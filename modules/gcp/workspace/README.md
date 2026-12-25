@@ -164,10 +164,23 @@ gcloud and tsh logins, so anything it pushes is pushed as you. Claude is told
 to confirm before any push, PR or login, and to suggest `devbox-agent -C`
 for agent work. It's a SessionStart hook in Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`, from
-[`claude-session-context.sh.tftpl`](claude-session-context.sh.tftpl)). A
-warning, not a block: running Claude as yourself on purpose still works. As
-an agent user, the same hook tells Claude which identity it has, and how its
-PRs get merged (below).
+[`claude-session-context.sh`](claude-session-context.sh)). A
+warning, not a block: running Claude as yourself on purpose still works.
+
+### What agents are told about their access
+
+As an agent user, the same hook gives Claude its identity's access summary:
+`/etc/devbox/agent-access/<name>.md`, which the boot script renders from
+`agent_identities` ([`agent-access.md.tftpl`](agent-access.md.tftpl)). It
+names the kubeconfig and each cluster's groups with what they may do
+(`agent_kubernetes_groups`), the repositories the identity may change and
+those it may only read, its Google service account, and how its PRs get
+merged. It tells Claude to check Kubernetes with `kubectl auth can-i --list`,
+to treat Forbidden as by design, and to say so rather than work around
+missing access. Agents can re-read the file after a context reset. Because
+the summary comes from the same data that grants the access, adding an
+identity or a group updates it; a group's description is the one thing to
+keep in step with the cluster's RBAC by hand.
 
 ### Daily flow
 
@@ -240,7 +253,7 @@ in place on every boot.
 | Teleport | bot `devbox-agent-<name>` | Its own tbot (root, `devbox-agent-<name>-tbot`) joins with the VM's GCP identity. Its role can only fetch its workload identity, plus its Kubernetes roles: no logins or nodes |
 | Google Cloud | `devbox-agent-<name>@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent/<name>`) in `/run/devbox-agent-<name>/creds`, readable by `agent-<name>` alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
 | GitHub | the GitHub App's bot (`APP-SLUG[bot]`), limited to the identity's trust policy | 1-hour installation tokens from Octo STS for its JWT-SVID. See [GitHub for agents](#github-for-agents) |
-| Kubernetes | the identity's `kubernetes` groups, e.g. `teleport:ci-debug` on homelab | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; its login shells export `KUBECONFIG`. See [Kubernetes for agents](#kubernetes-for-agents) |
+| Kubernetes | `agent_kubernetes_base` (every identity: `teleport:devagent` on homelab) plus the identity's own `kubernetes` groups | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; its login shells export `KUBECONFIG`, and `~/.kube/config` links to it. See [Kubernetes for agents](#kubernetes-for-agents) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
 As an agent user, gcloud and the Google SDKs pick the identity up from
@@ -350,18 +363,32 @@ matching Ubuntu's `docker.io` (which ships dockerd but not the launcher).
 ### Kubernetes for agents
 
 An identity's `kubernetes` maps Teleport kube clusters to the Kubernetes
-groups it acts as there, e.g. `{ homelab = ["teleport:ci-debug"] }`. Each
+groups it acts as there, e.g. `{ homelab = ["teleport:homelab-operator"] }`,
+on top of `agent_kubernetes_base`, the groups every identity gets. Each
 cluster gets a role on the identity's bot (`devbox-agent-<name>-kube-<cluster>`)
 matching its kube agent's label `cluster=<cluster>`, and the identity's tbot
 writes one kubeconfig for all of them, with certificates it renews. No login
 step, nothing long-lived, and the cluster's own RBAC decides what the groups
 can do.
 
-On homelab, `teleport:ci-debug` (pfenerty/homelab, `apps/teleport-agent`) can
-read PipelineRuns, TaskRuns, their pods, logs and events in the CI namespaces,
-but not Secrets, exec or create. Agents re-run pipelines through
-Pipelines-as-Code instead: a fix pushed to the PR, or a `/retest` comment, both
-as the GitHub App, so only what the repository defines runs.
+On homelab (pfenerty/homelab, `apps/teleport-agent` and `apps/devagent-debug`):
+
+- `teleport:devagent`, every identity: reads the whole cluster except
+  Secrets (the built-in `view` role plus cluster-scoped objects and CRD
+  groups), with no exec or port-forward. It may write only in
+  `devagent-debug`, a sandbox namespace the agents share: pods, Jobs,
+  Deployments, ClusterIP Services, Secrets and ConfigMaps, exec and
+  port-forward. Pod Security restricted, no service-account token, a small
+  quota, and egress to cluster pods and the internet but not the nodes or the
+  LAN.
+- `teleport:homelab-operator`, the homelab identity: Flux reconcile, rollout
+  restart and scale, delete pods and Jobs, held to those by an admission
+  policy.
+
+Neither can create PipelineRuns or touch the CI namespaces' service accounts.
+Agents re-run pipelines through Pipelines-as-Code: a fix pushed to the PR, or
+a `/retest` comment, both as the GitHub App, so only what the repository
+defines runs.
 
 kubectl and tkn come from the repo's Flox environment (`devbox-agent -C`),
 not the image. After changing an identity's `kubernetes`, apply the main root,

@@ -12,6 +12,23 @@
 # how people reach it, and SSH is open only to IAP for break-glass.
 
 locals {
+  # Each identity's access summary (agent-access.md.tftpl): its Kubernetes
+  # clusters and groups, GitHub grants and Google service account, rendered
+  # from the same data that grants them.
+  agent_access_md = {
+    for name, a in local.agents : name => templatefile("${path.module}/agent-access.md.tftpl", {
+      name            = name
+      user            = a.user
+      kubeconfig      = a.kubeconfig
+      kubernetes      = a.kubernetes
+      group_docs      = var.agent_kubernetes_groups
+      app_slug        = try(var.agent_github.app_slug, "")
+      github          = var.agent_github == null ? {} : var.agent_identities[name].github
+      reviewer        = coalesce(try(var.agent_github.reviewer, null), "")
+      service_account = coalesce(var.agent_identity.identities[name].service_account_email, "")
+    })
+  }
+
   zone        = var.zone != null ? var.zone : "${var.region}-a"
   network_tag = var.name
 
@@ -117,13 +134,11 @@ resource "google_compute_instance_template" "this" {
         proxy_addr = var.teleport_proxy_addr
         token_name = local.join_token_name
       })
-      project_id             = var.project_id
-      devbox_agent           = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
-      default_agent          = var.agent_default_identity
-      devbox_agent_workspace = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
-      claude_session_context = trimsuffix(templatefile("${path.module}/claude-session-context.sh.tftpl", {
-        reviewer = coalesce(try(var.agent_github.reviewer, null), "")
-      }), "\n")
+      project_id                = var.project_id
+      devbox_agent              = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+      default_agent             = var.agent_default_identity
+      devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
+      claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
       dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
       claude_auth               = var.agent_claude_auth
@@ -138,6 +153,15 @@ resource "google_compute_instance_template" "this" {
         for name, a in local.agents : merge(a, {
           name              = name
           credential_config = var.agent_identity.identities[name].credential_config
+          # What the identity can reach, for its Claude (the SessionStart hook)
+          # and for it to re-read: /etc/devbox/agent-access/<name>.md.
+          access_md = local.agent_access_md[name]
+          access_hook = jsonencode({
+            hookSpecificOutput = {
+              hookEventName     = "SessionStart"
+              additionalContext = local.agent_access_md[name]
+            }
+          })
           tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
             identity          = name
             user              = a.user

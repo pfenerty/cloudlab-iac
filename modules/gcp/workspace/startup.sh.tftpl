@@ -125,6 +125,22 @@ POLICIES
 echo ${default_agent} > /etc/devbox/agent-default
 chmod 0644 /etc/devbox/agent-identities /etc/devbox/agent-repos /etc/devbox/agent-github-policies /etc/devbox/agent-default
 
+# Each identity's access summary (agent-access.md.tftpl): what it can reach in
+# Kubernetes, GitHub and Google Cloud, and how. The SessionStart hook gives it
+# to the identity's Claude (the .json is the hook's output), and agents re-read
+# the .md. Not secret: it names grants, not credentials.
+install -d -m 0755 /etc/devbox/agent-access
+rm -f /etc/devbox/agent-access/*
+%{ for a in agents ~}
+cat > /etc/devbox/agent-access/${a.name}.md <<'AGENT_ACCESS_MD'
+${trimsuffix(a.access_md, "\n")}
+AGENT_ACCESS_MD
+cat > /etc/devbox/agent-access/${a.name}.json <<'AGENT_ACCESS_JSON'
+${a.access_hook}
+AGENT_ACCESS_JSON
+%{ endfor ~}
+chmod 0644 /etc/devbox/agent-access/*
+
 # dev runs `devbox-agent CMD` (from a Rex pane, say) to run CMD as an agent
 # user, with a fresh login environment, or `devbox-agent -C ~/code/REPO` for
 # Claude Code in that user's own clone of the repo, inside its Flox
@@ -316,6 +332,17 @@ case "$(id -u)" in
 esac
 PROFILE
 
+# And ~/.kube/config links to the kubeconfig, for shells that aren't login
+# shells and tools that ignore KUBECONFIG. A link, not a copy: tbot replaces
+# the file as it renews it.
+%{ for a in agents ~}
+%{ if a.kubeconfig != "" ~}
+install -d -o ${a.user} -g ${a.user} -m 0700 ${a.home}/.kube
+ln -sfn ${a.kubeconfig} ${a.home}/.kube/config
+chown -h ${a.user}:${a.user} ${a.home}/.kube/config
+%{ endif ~}
+%{ endfor ~}
+
 # --- Docker -----------------------------------------------------------------
 # Rootful and privileged-capable: Talos-in-Docker dev clusters need both, and
 # br_netfilter for Kubernetes networking.
@@ -452,7 +479,8 @@ fi
 # that warns when Claude runs as dev, who holds your identities (agent work
 # belongs to an agent user: devbox-agent -C), and tells agents' Claude which
 # identity it has and how its PRs get merged. The script is
-# claude-session-context.sh.tftpl.
+# claude-session-context.sh; agents get their access summary from
+# /etc/devbox/agent-access (above).
 install -d -m 0755 /etc/claude-code /usr/local/lib/devbox
 cat > /usr/local/lib/devbox/claude-session-context <<'CLAUDE_SESSION_CONTEXT'
 ${claude_session_context}

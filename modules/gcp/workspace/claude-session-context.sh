@@ -1,25 +1,35 @@
 #!/bin/sh
 # Claude Code SessionStart hook (machine-wide, from managed settings).
 #
+# As an agent user (the agents group): give Claude its identity's access
+# summary, /etc/devbox/agent-access/<identity>.md, which the boot script
+# renders from agent_identities (agent-access.md.tftpl): its kubeconfig and
+# Kubernetes groups, the repositories it may change or only read, its Google
+# service account, and how its PRs get merged. The .json next to it is that
+# summary as hook output, JSON-encoded by Terraform.
+#
 # As dev: warn you, and tell Claude, that this session holds your identities.
 # A warning rather than a block: you run Claude as dev on purpose sometimes.
 # What it prevents is the accident, an agent session started with plain
 # `claude` that then pushes and opens PRs as you.
-#
-# As an agent user (the agents group): tell Claude which identity it has, and
-# how its PRs get merged. User names are agent-<identity>: letters, digits and
-# hyphens, so they need no JSON escaping.
 if id -nG | grep -qw agents; then
   user=$(id -un)
-  identity=$${user#agent-}
-  cat <<JSON
+  identity=${user#agent-}
+  hook=/etc/devbox/agent-access/$identity.json
+  if [ -r "$hook" ]; then
+    cat "$hook"
+  else
+    # User names are agent-<identity>: letters, digits and hyphens, so they
+    # need no JSON escaping.
+    cat <<JSON
 {
   "hookSpecificOutput": {
     "hookEventName": "SessionStart",
-    "additionalContext": "You run as the devbox user $user, the coding agents' identity $identity: its own Google service account, its own Kubernetes access through Teleport (if it has any), and the cloudlab-agents GitHub App's bot on GitHub. Other identities have other access. If the task needs access $identity lacks, say so rather than working around it.%{ if reviewer != "" } You can't merge pull requests: default branches need an approving review from ${reviewer}. When you open a PR, request that review (gh pr create adds --reviewer ${reviewer} here if you leave it out), then stop at the PR and tell the user it's ready for them. If you push to a PR after it's approved, the approval has to be given again. Don't try to merge, bypass the rules, or push to a default branch.%{ endif }"
+    "additionalContext": "You run as the devbox user $user, the coding agents' identity $identity. Its access summary ($hook) is missing, so you don't know what it can reach: tell the user before relying on any access, and don't work around what's refused."
   }
 }
 JSON
+  fi
   exit 0
 fi
 [ "$(id -u)" = 2000 ] || exit 0
