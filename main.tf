@@ -178,7 +178,7 @@ module "octo_sts" {
   allowed_issuers = ["https://${local.teleport_cluster_name}/workload-identity"]
   labels          = local.labels
 
-  # null until the App's private key is imported into the module's KMS key
-  # (modules/gcp/octo-sts/README.md, Setting it up); then its numeric App ID.
-  github_app = null
+  # The cloudlab-agents App. Its private key is KMS key version 1, imported
+  # by hand (modules/gcp/octo-sts/README.md, Setting it up).
+  github_app = { id = 6186204 }
 }
