@@ -9,6 +9,12 @@
 # Google and Kubernetes settings, from the same profile scripts a login uses.
 # The tools themselves still come from the environment: the gh wrapper runs
 # the first other gh on PATH.
+# Unset first, so an environment's value can't survive where the identity has
+# none (an identity without a kubeconfig, say).
+unset KUBECONFIG GOOGLE_APPLICATION_CREDENTIALS GH_TOKEN GITHUB_TOKEN
+for v in $(compgen -e | grep -E '^CLOUDSDK_(AUTH_|CORE_PROJECT$|CORE_ACCOUNT$)'); do
+  unset "$v"
+done
 for f in /etc/profile.d/devbox-agent-github.sh /etc/profile.d/devbox-agent-gcp.sh; do
   # shellcheck source=/dev/null
   [ -r "$f" ] && . "$f"
