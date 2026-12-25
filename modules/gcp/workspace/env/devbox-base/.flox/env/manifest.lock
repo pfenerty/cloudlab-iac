@@ -1,0 +1,367 @@
+{
+  "lockfile-version": 1,
+  "manifest": {
+    "schema-version": "1.19.0",
+    "install": {
+      "beads": {
+        "pkg-path": "beads"
+      },
+      "claude-code": {
+        "pkg-path": "claude-code"
+      },
+      "fluxcd": {
+        "pkg-path": "fluxcd"
+      },
+      "gh": {
+        "pkg-path": "gh"
+      },
+      "git": {
+        "pkg-path": "git"
+      },
+      "google-cloud-sdk": {
+        "pkg-path": "google-cloud-sdk"
+      },
+      "jq": {
+        "pkg-path": "jq"
+      },
+      "kubectl": {
+        "pkg-path": "kubectl"
+      },
+      "repomix": {
+        "pkg-path": "repomix"
+      },
+      "tektoncd-cli": {
+        "pkg-path": "tektoncd-cli"
+      }
+    },
+    "hook": {},
+    "profile": {},
+    "options": {
+      "systems": [
+        "aarch64-linux"
+      ],
+      "allow": {
+        "unfree": true
+      }
+    }
+  },
+  "packages": [
+    {
+      "attr_path": "beads",
+      "broken": false,
+      "derivation": "/nix/store/pfj9n40xzi336f9cj47n320wv60m19b6-beads-1.3.4.drv",
+      "description": "Lightweight memory system for AI coding agents with graph-based issue tracking",
+      "install_id": "beads",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "beads-1.3.4",
+      "pname": "beads",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.800035Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.3.4",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/yv0rq64k7j56i8dx1hg55ag3q0qb4c80-beads-1.3.4"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "claude-code",
+      "broken": false,
+      "derivation": "/nix/store/lb39pndi1zycrws885i5272v40xdapzr-claude-code-2.1.347.drv",
+      "description": "Agentic coding tool that lives in your terminal, understands your codebase, and helps you code faster",
+      "install_id": "claude-code",
+      "license": "Unfree",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "claude-code-2.1.347",
+      "pname": "claude-code",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.809578Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": true,
+      "version": "2.1.347",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/kjvrw6rr3fk8iz1dk3vdkcz5rn2x1lj2-claude-code-2.1.347"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "fluxcd",
+      "broken": false,
+      "derivation": "/nix/store/1f9slcjipm574p0nxfhaxqlky5bapljm-fluxcd-2.10.1.drv",
+      "description": "Open and extensible continuous delivery solution for Kubernetes",
+      "install_id": "fluxcd",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "fluxcd-2.10.1",
+      "pname": "fluxcd",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.822934Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "2.10.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/291vcz23kjd0lvqry6fsixq9hv5pbkn4-fluxcd-2.10.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "gh",
+      "broken": false,
+      "derivation": "/nix/store/hb6ws2wjb2b6bmi1ra6d70h5xajn9na1-gh-2.107.0.drv",
+      "description": "GitHub CLI tool",
+      "install_id": "gh",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "gh-2.107.0",
+      "pname": "gh",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.826226Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "2.107.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/661gw4gmi8rm3m73ilxkl12ma6ldk30n-gh-2.107.0-debug",
+        "out": "/nix/store/h4lyqq2mh6fi2kx29py0ip37x1q0gx4d-gh-2.107.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "git",
+      "broken": false,
+      "derivation": "/nix/store/n5rf3ihqxhy7by3lfvqk71b2bkb8if16-git-2.56.1.drv",
+      "description": "Distributed version control system",
+      "install_id": "git",
+      "license": "GPL-2.0-only",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "git-2.56.1",
+      "pname": "git",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.826693Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "2.56.1",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/8l6ax9a786nc3kyvjym0vv6wbpkkr2nq-git-2.56.1-debug",
+        "doc": "/nix/store/wwbx1925f6c5m64s374gms3mj2ivvw52-git-2.56.1-doc",
+        "out": "/nix/store/a19nll1xma72xfjjpnkn6637hykl7w55-git-2.56.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "google-cloud-sdk",
+      "broken": false,
+      "derivation": "/nix/store/sw5a78v1iw99p91m3g53rf1i4yfh6v5z-google-cloud-sdk-594.0.0.drv",
+      "description": "Tools for the google cloud platform",
+      "install_id": "google-cloud-sdk",
+      "license": "Unspecified free software license",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "google-cloud-sdk-594.0.0",
+      "pname": "google-cloud-sdk",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.838397Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "594.0.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/h27sk0vghv6b5yzxx949wwn4ny5v5mh9-google-cloud-sdk-594.0.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "jq",
+      "broken": false,
+      "derivation": "/nix/store/bfqkdxvk8666z5ypn0dsra3i6nvzl0v1-jq-1.8.2.drv",
+      "description": "Lightweight and flexible command-line JSON processor",
+      "install_id": "jq",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "jq-1.8.2",
+      "pname": "jq",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.916603Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.8.2",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "bin",
+        "man",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/wdbb5sdyjpwhyq5bli57vhywn1rd67zx-jq-1.8.2-bin",
+        "dev": "/nix/store/xlda7pzmd7sjzcwnri3y81g5h24qy61n-jq-1.8.2-dev",
+        "doc": "/nix/store/l3q34qyyr66ham8q35azjyjz7gw00d0m-jq-1.8.2-doc",
+        "man": "/nix/store/nj72iwx6hvvc7sjn9cklnd2zcax5xjr3-jq-1.8.2-man",
+        "out": "/nix/store/nrfgkdi7kq8hjsmf3fmki8bzgz07j2kl-jq-1.8.2"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "kubectl",
+      "broken": false,
+      "derivation": "/nix/store/rigqppm46l5s1ipy0zds9747nlz1cv5y-kubectl-1.37.4.drv",
+      "description": "Kubernetes CLI",
+      "install_id": "kubectl",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "kubectl-1.37.4",
+      "pname": "kubectl",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.921464Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.37.4",
+      "outputs_to_install": [
+        "man",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "convert": "/nix/store/79kfzjxgdlxzq2dykcqvc3ib21rhhn8h-kubectl-1.37.4-convert",
+        "man": "/nix/store/ndyb2bng0lg1y42wy0cnar9jcmrvyi9r-kubectl-1.37.4-man",
+        "out": "/nix/store/hk8jrbvqvzd05kj1rhclarvk7jrj2qk0-kubectl-1.37.4"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "repomix",
+      "broken": false,
+      "derivation": "/nix/store/74sv5pbaabf8hrwgvm0i77w3ih991z97-repomix-1.18.0.drv",
+      "description": "Tool to pack repository contents to single file for AI consumption",
+      "install_id": "repomix",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "repomix-1.18.0",
+      "pname": "repomix",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.085071Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.18.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/l963ds3957w2m0cvv5j38y5hy0n46hcw-repomix-1.18.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "tektoncd-cli",
+      "broken": false,
+      "derivation": "/nix/store/7qsxsf82d94sbqxlc8wf6h2mrrs4yfps-tektoncd-cli-0.47.1.drv",
+      "description": "Provides a CLI for interacting with Tekton - tkn",
+      "install_id": "tektoncd-cli",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "tektoncd-cli-0.47.1",
+      "pname": "tektoncd-cli",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.133638Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.47.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/vk09rvn5x40pi8pnvismrwp9hh2w31ls-tektoncd-cli-0.47.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    }
+  ]
+}

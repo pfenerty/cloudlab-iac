@@ -456,6 +456,31 @@ fi
 # it to the agents by accident.
 grep -qx 'trusted-users = root' /etc/nix/nix.conf || echo 'trusted-users = root' >> /etc/nix/nix.conf
 
+# --- devbox-base: every session's tools (lab-is9) ---------------------------
+# One Flox environment (env/devbox-base next to this template) with the tools
+# every login gets, dev's and the agents': Claude Code, bd, git, gh, kubectl,
+# tkn, flux, gcloud, repomix, jq. Layered, not included: a repo's own Flox
+# environment activates on top of it, and repos don't name it. Its lock pins
+# the versions. Built here once, as root, so the packages are in the store
+# before anyone logs in; each user activates its own copy of it at login
+# (devbox-base-profile.sh, from /etc/profile.d).
+install -d -m 0755 /etc/devbox/env/devbox-base/.flox/env
+cat > /etc/devbox/env/devbox-base/.flox/env.json <<'DEVBOX_BASE_ENV'
+${devbox_base_env_json}
+DEVBOX_BASE_ENV
+cat > /etc/devbox/env/devbox-base/.flox/env/manifest.toml <<'DEVBOX_BASE_MANIFEST'
+${devbox_base_manifest}
+DEVBOX_BASE_MANIFEST
+cat > /etc/devbox/env/devbox-base/.flox/env/manifest.lock <<'DEVBOX_BASE_LOCK'
+${devbox_base_lock}
+DEVBOX_BASE_LOCK
+chmod -R a+rX /etc/devbox/env
+flox activate -d /etc/devbox/env/devbox-base -- true ||
+  echo "devbox: building devbox-base failed; logins will try again" >&2
+cat > /etc/profile.d/devbox-0-base.sh <<'DEVBOX_BASE_PROFILE'
+${devbox_base_profile}
+DEVBOX_BASE_PROFILE
+
 # --- dev's git: identity, SSH signing, GitHub's host keys -------------------
 # GitHub's SSH host keys, from its API over HTTPS rather than trusted on first
 # use, for everyone on the box.
@@ -497,12 +522,11 @@ as_dev() { runuser -l dev -c "$1"; }
 if [ ! -x /home/dev/.local/bin/claude ]; then
   as_dev 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
 fi
-# Each agent user gets its own copy, in its own home. (A home moved from
-# /home/agent has a dangling ~/.local/bin/claude, which this replaces.)
+# Agents run devbox-base's Claude Code, pinned like their other tools, so
+# the copies the native installer put in their homes go (from before
+# devbox-base; ~/.local/bin is first on PATH and would win).
 %{ for a in agents ~}
-if [ ! -x ${a.home}/.local/bin/claude ]; then
-  runuser -l ${a.user} -c 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
-fi
+rm -f ${a.home}/.local/bin/claude
 %{ endfor ~}
 
 # Claude Code's managed settings (every user on the box): a SessionStart hook

@@ -147,6 +147,10 @@ resource "google_compute_instance_template" "this" {
       devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
       devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
       devbox_check              = trimsuffix(file("${path.module}/devbox-check.sh"), "\n")
+      devbox_base_env_json      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env.json"), "\n")
+      devbox_base_manifest      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.toml"), "\n")
+      devbox_base_lock          = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.lock"), "\n")
+      devbox_base_profile       = trimsuffix(file("${path.module}/devbox-base-profile.sh"), "\n")
       checkouts                 = local.checkouts
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
