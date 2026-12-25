@@ -82,7 +82,9 @@ done
 
 clone_or_fetch "$rel" "$url"
 cd "$HOME/$rel"
+# devbox-agent-env puts the agent's credentials back in front of anything the
+# environment set (lab-njv, lab-gn6).
 if [ -f .flox/env/manifest.toml ]; then
-  exec flox activate -- "$@"
+  exec flox activate -- devbox-agent-env "$@"
 fi
-exec "$@"
+exec devbox-agent-env "$@"
