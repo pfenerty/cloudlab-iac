@@ -28,9 +28,14 @@ bind /data/home /home
 # A fixed UID, so files on the data disk keep their owner across VMs.
 getent group docker >/dev/null || groupadd --system docker
 if ! id dev >/dev/null 2>&1; then
-  useradd --uid 2000 --create-home --home-dir /home/dev --shell /bin/bash \
+  useradd --uid 2000 --create-home --home-dir /home/dev --shell ${dev_shell} \
     --groups docker,sudo dev
 fi
+usermod --shell ${dev_shell} dev
+# zsh's new-user wizard runs before /etc/zsh/zprofile when dev has no zsh
+# startup files, and would stop the first login (and devbox-dotfiles) at a
+# prompt. An empty ~/.zshenv prevents it; dotfiles may replace it.
+[ -e /home/dev/.zshenv ] || install -o dev -g dev -m 0644 /dev/null /home/dev/.zshenv
 echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-dev
 chmod 0440 /etc/sudoers.d/90-dev
 
@@ -481,6 +486,27 @@ cat > /etc/profile.d/devbox-0-base.sh <<'DEVBOX_BASE_PROFILE'
 ${devbox_base_profile}
 DEVBOX_BASE_PROFILE
 
+# zsh logins don't read /etc/profile: give them what bash logins get
+# (devbox-base, ~/.local/bin, snaps), and dev's dotfiles at the first
+# interactive login, before ~/.zshrc is read (devbox-dotfiles.sh).
+echo '${dev_dotfiles}' > /etc/devbox/dev-dotfiles
+cat > /usr/local/bin/devbox-dotfiles <<'DEVBOX_DOTFILES'
+${devbox_dotfiles}
+DEVBOX_DOTFILES
+chmod 0755 /usr/local/bin/devbox-dotfiles
+sed -i '/^# devbox: begin/,/^# devbox: end/d' /etc/zsh/zprofile
+cat >> /etc/zsh/zprofile <<'ZPROFILE'
+# devbox: begin (startup.sh; replaced on every boot)
+devbox_zsh_skip_base=1
+emulate sh -c '. /etc/profile'
+unset devbox_zsh_skip_base
+. /etc/profile.d/devbox-0-base.sh
+if [[ -o interactive && -t 0 && $USER == dev && ! -d ~/.local/share/chezmoi/.git ]]; then
+  /usr/local/bin/devbox-dotfiles
+fi
+# devbox: end
+ZPROFILE
+
 # --- dev's git: identity, SSH signing, GitHub's host keys -------------------
 # GitHub's SSH host keys, from its API over HTTPS rather than trusted on first
 # use, for everyone on the box.
@@ -511,17 +537,17 @@ runuser -u dev -- bash -c '
 '
 %{ endif ~}
 
-# --- dev's own tools: Claude Code and Rex -----------------------------------
-# Installed as dev into ~/.local, which is on the data disk. So they install
-# once per data disk, and later boots skip them. Both keep themselves current
-# from there: Claude Code updates itself, and `devbox` reruns Rex's installer
-# when asked. Last in this script, because a failure here mustn't cost the VM
-# its Teleport node or its idle timer.
+# --- dev's own tools: Rex ---------------------------------------------------
+# Installed as dev into ~/.local, which is on the data disk, so it installs
+# once per data disk and later boots skip it; `devbox` reruns Rex's installer
+# when asked. (Claude Code comes from devbox-base.) Last in this script,
+# because a failure here mustn't cost the VM its Teleport node or its idle
+# timer.
 as_dev() { runuser -l dev -c "$1"; }
 
-if [ ! -x /home/dev/.local/bin/claude ]; then
-  as_dev 'curl -fsSL --retry 10 --retry-all-errors https://claude.ai/install.sh | bash'
-fi
+# Claude Code comes from devbox-base, pinned, for dev as for the agents; the
+# copy the native installer put in ~/.local/bin (first on PATH) goes.
+rm -f /home/dev/.local/bin/claude
 # Agents run devbox-base's Claude Code, pinned like their other tools, so
 # the copies the native installer put in their homes go (from before
 # devbox-base; ~/.local/bin is first on PATH and would win).

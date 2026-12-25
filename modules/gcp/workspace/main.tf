@@ -151,6 +151,9 @@ resource "google_compute_instance_template" "this" {
       devbox_base_manifest      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.toml"), "\n")
       devbox_base_lock          = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.lock"), "\n")
       devbox_base_profile       = trimsuffix(file("${path.module}/devbox-base-profile.sh"), "\n")
+      devbox_dotfiles           = trimsuffix(file("${path.module}/devbox-dotfiles.sh"), "\n")
+      dev_dotfiles              = coalesce(var.dev_dotfiles, "")
+      dev_shell                 = var.dev_shell
       checkouts                 = local.checkouts
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")

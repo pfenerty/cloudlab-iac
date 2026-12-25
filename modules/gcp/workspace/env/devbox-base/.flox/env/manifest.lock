@@ -3,14 +3,44 @@
   "manifest": {
     "schema-version": "1.19.0",
     "install": {
+      "atuin": {
+        "pkg-path": "atuin"
+      },
+      "bat": {
+        "pkg-path": "bat"
+      },
       "beads": {
         "pkg-path": "beads"
+      },
+      "carapace": {
+        "pkg-path": "carapace"
+      },
+      "chezmoi": {
+        "pkg-path": "chezmoi"
       },
       "claude-code": {
         "pkg-path": "claude-code"
       },
+      "delta": {
+        "pkg-path": "delta"
+      },
+      "duf": {
+        "pkg-path": "duf"
+      },
+      "dust": {
+        "pkg-path": "dust"
+      },
+      "eza": {
+        "pkg-path": "eza"
+      },
+      "fd": {
+        "pkg-path": "fd"
+      },
       "fluxcd": {
         "pkg-path": "fluxcd"
+      },
+      "fzf": {
+        "pkg-path": "fzf"
       },
       "gh": {
         "pkg-path": "gh"
@@ -24,14 +54,32 @@
       "jq": {
         "pkg-path": "jq"
       },
+      "k9s": {
+        "pkg-path": "k9s"
+      },
       "kubectl": {
         "pkg-path": "kubectl"
+      },
+      "lazygit": {
+        "pkg-path": "lazygit"
       },
       "repomix": {
         "pkg-path": "repomix"
       },
+      "ripgrep": {
+        "pkg-path": "ripgrep"
+      },
+      "starship": {
+        "pkg-path": "starship"
+      },
+      "stern": {
+        "pkg-path": "stern"
+      },
       "tektoncd-cli": {
         "pkg-path": "tektoncd-cli"
+      },
+      "zoxide": {
+        "pkg-path": "zoxide"
       }
     },
     "hook": {},
@@ -46,6 +94,66 @@
     }
   },
   "packages": [
+    {
+      "attr_path": "atuin",
+      "broken": false,
+      "derivation": "/nix/store/8jdjznmk1rv41ynd4mg4hl4m8gxarpw6-atuin-18.28.0.drv",
+      "description": "Replacement for a shell history which records additional commands context with optional encrypted synchronization between machines",
+      "install_id": "atuin",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "atuin-18.28.0",
+      "pname": "atuin",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.797386Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "18.28.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/565yyghz3cpjf48wvk7761kachpzmw0p-atuin-18.28.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "bat",
+      "broken": false,
+      "derivation": "/nix/store/8r4z9qq8lbakldscirp07dgp96cbs01k-bat-0.27.0.drv",
+      "description": "Cat(1) clone with syntax highlighting and Git integration",
+      "install_id": "bat",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "bat-0.27.0",
+      "pname": "bat",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.799844Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.27.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/7068zq1cjn2g2nznb3570cvkv7m69w9d-bat-0.27.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
     {
       "attr_path": "beads",
       "broken": false,
@@ -71,6 +179,66 @@
       ],
       "outputs": {
         "out": "/nix/store/yv0rq64k7j56i8dx1hg55ag3q0qb4c80-beads-1.3.4"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "carapace",
+      "broken": false,
+      "derivation": "/nix/store/f0yq5zkvprjsffcy8y1ls5s6f2arm6zm-carapace-1.8.6.drv",
+      "description": "Multi-shell multi-command argument completer",
+      "install_id": "carapace",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "carapace-1.8.6",
+      "pname": "carapace",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.803662Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.8.6",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/ij1rp6zaqy85za8ak4kqj8ckfqvfla4f-carapace-1.8.6"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "chezmoi",
+      "broken": false,
+      "derivation": "/nix/store/clpz1103z32smxin1mhnhi4mln9v6wm8-chezmoi-2.74.2.drv",
+      "description": "Manage your dotfiles across multiple machines, securely",
+      "install_id": "chezmoi",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "chezmoi-2.74.2",
+      "pname": "chezmoi",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.805386Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "2.74.2",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/a9fz2qs0ysw6ry1v9pldrawkanzlz6xh-chezmoi-2.74.2"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -107,6 +275,159 @@
       "priority": 5
     },
     {
+      "attr_path": "delta",
+      "broken": false,
+      "derivation": "/nix/store/wibjyhss12jklkpk6wr4b1jdbwgp6hvy-delta-0.23.0.drv",
+      "description": "Syntax-highlighting pager for git",
+      "install_id": "delta",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "delta-0.23.0",
+      "pname": "delta",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.814634Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.23.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/xxjyjqz84vm79j12fm9bkq335fi8mqyk-delta-0.23.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "duf",
+      "broken": false,
+      "derivation": "/nix/store/wdyxck90m1m4313523y7aam0b2k9g2hg-duf-0.9.1.drv",
+      "description": "Disk Usage/Free Utility",
+      "install_id": "duf",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "duf-0.9.1",
+      "pname": "duf",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.817690Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/j209b7vfllcgrxsvani88lq3ms3j54qm-duf-0.9.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "dust",
+      "broken": false,
+      "derivation": "/nix/store/1xfrj937wx1kkbcddcjzv1yya1ffxwbw-du-dust-1.2.8.drv",
+      "description": "du, but more intuitive",
+      "install_id": "dust",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "du-dust-1.2.8",
+      "pname": "dust",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.817814Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.2.8",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/a0i4ysxa1y7ijpf7y3l309cqzw344f30-du-dust-1.2.8"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "eza",
+      "broken": false,
+      "derivation": "/nix/store/k5k5635n32dgk8wxfxfzjv60473zfm1x-eza-0.23.5.drv",
+      "description": "Modern, maintained replacement for ls",
+      "install_id": "eza",
+      "license": "EUPL-1.2",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "eza-0.23.5",
+      "pname": "eza",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.820481Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.23.5",
+      "outputs_to_install": [
+        "man",
+        "out"
+      ],
+      "outputs": {
+        "man": "/nix/store/k1588dbn2nxc0f1g8gcvjmf5b57rbr23-eza-0.23.5-man",
+        "out": "/nix/store/f16d4g0pi90hcf7xcjgvvwx6dxv7cx3l-eza-0.23.5"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "fd",
+      "broken": false,
+      "derivation": "/nix/store/ki563ys6bg8i4p7jniygmql06sglqnnc-fd-10.5.2.drv",
+      "description": "Simple, fast and user-friendly alternative to find",
+      "install_id": "fd",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "fd-10.5.2",
+      "pname": "fd",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.821255Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "10.5.2",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/34cg3nlln800adglgsb1jh67c009i51f-fd-10.5.2"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
       "attr_path": "fluxcd",
       "broken": false,
       "derivation": "/nix/store/1f9slcjipm574p0nxfhaxqlky5bapljm-fluxcd-2.10.1.drv",
@@ -131,6 +452,39 @@
       ],
       "outputs": {
         "out": "/nix/store/291vcz23kjd0lvqry6fsixq9hv5pbkn4-fluxcd-2.10.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "fzf",
+      "broken": false,
+      "derivation": "/nix/store/plm6wbiinn5xaygr1igx9zai8lawzll1-fzf-0.76.0.drv",
+      "description": "Command-line fuzzy finder written in Go",
+      "install_id": "fzf",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "fzf-0.76.0",
+      "pname": "fzf",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.824652Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.76.0",
+      "outputs_to_install": [
+        "man",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "man": "/nix/store/i28ybif34h7s7rnwya3qa9h1sdx3j3g2-fzf-0.76.0-man",
+        "out": "/nix/store/rg858l0sjjj58lj380ifwn77ifi4dmqv-fzf-0.76.0"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -270,6 +624,36 @@
       "priority": 5
     },
     {
+      "attr_path": "k9s",
+      "broken": false,
+      "derivation": "/nix/store/bh80fgrw2gnm1lj7zni6p4mjqj2csmxp-k9s-0.60.0.drv",
+      "description": "Kubernetes CLI To Manage Your Clusters In Style",
+      "install_id": "k9s",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "k9s-0.60.0",
+      "pname": "k9s",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.917325Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.60.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/my12gcd04l4bnzxdqqwibs10nkanp9q0-k9s-0.60.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
       "attr_path": "kubectl",
       "broken": false,
       "derivation": "/nix/store/rigqppm46l5s1ipy0zds9747nlz1cv5y-kubectl-1.37.4.drv",
@@ -298,6 +682,36 @@
         "convert": "/nix/store/79kfzjxgdlxzq2dykcqvc3ib21rhhn8h-kubectl-1.37.4-convert",
         "man": "/nix/store/ndyb2bng0lg1y42wy0cnar9jcmrvyi9r-kubectl-1.37.4-man",
         "out": "/nix/store/hk8jrbvqvzd05kj1rhclarvk7jrj2qk0-kubectl-1.37.4"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lazygit",
+      "broken": false,
+      "derivation": "/nix/store/l76lq6szq090m99g7qryqc1g4ij3pkj7-lazygit-0.68.0.drv",
+      "description": "Simple terminal UI for git commands",
+      "install_id": "lazygit",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "lazygit-0.68.0",
+      "pname": "lazygit",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:53.922237Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.68.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/xxfxcyafdw24k01wc20sw7jba2wiy9wg-lazygit-0.68.0"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -334,6 +748,97 @@
       "priority": 5
     },
     {
+      "attr_path": "ripgrep",
+      "broken": false,
+      "derivation": "/nix/store/yc6yalm4bqaf4w99n34fj7n1gk2hrsym-ripgrep-16.0.0.drv",
+      "description": "Utility that combines the usability of The Silver Searcher with the raw speed of grep",
+      "install_id": "ripgrep",
+      "license": "[ Unlicense, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "ripgrep-16.0.0",
+      "pname": "ripgrep",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.085634Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "16.0.0",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/xxhygsngiajg0cd8q57r9d120ycw36sr-ripgrep-16.0.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "starship",
+      "broken": false,
+      "derivation": "/nix/store/w3y86v4prdgsl9ckq1pmycbzrqfy91yw-starship-1.28.0.drv",
+      "description": "Minimal, blazing fast, and extremely customizable prompt for any shell",
+      "install_id": "starship",
+      "license": "ISC",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "starship-1.28.0",
+      "pname": "starship",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.130592Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.28.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/33pjgs8lijyaw1xq607ba76mxxjl59md-starship-1.28.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "stern",
+      "broken": false,
+      "derivation": "/nix/store/5z6nvq4xammzb1zz7hlxxa3slank9nmn-stern-1.35.0.drv",
+      "description": "Multi pod and container log tailing for Kubernetes",
+      "install_id": "stern",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "stern-1.35.0",
+      "pname": "stern",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.130819Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "1.35.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/q53ncnx0k70l7ah7ykbxbhb33p68yy3m-stern-1.35.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
       "attr_path": "tektoncd-cli",
       "broken": false,
       "derivation": "/nix/store/7qsxsf82d94sbqxlc8wf6h2mrrs4yfps-tektoncd-cli-0.47.1.drv",
@@ -358,6 +863,36 @@
       ],
       "outputs": {
         "out": "/nix/store/vk09rvn5x40pi8pnvismrwp9hh2w31ls-tektoncd-cli-0.47.1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "zoxide",
+      "broken": false,
+      "derivation": "/nix/store/cr3xnxhzw2yqwpki96irrhj3zagpibyz-zoxide-0.11.0.drv",
+      "description": "Fast cd command that learns your habits",
+      "install_id": "zoxide",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "zoxide-0.11.0",
+      "pname": "zoxide",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-18T06:23:54.209628Z",
+      "stabilities": [
+        "unstable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.11.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/2i8q0rnf33h0p3wq2apr6m7vfb3ck3y3-zoxide-0.11.0"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
