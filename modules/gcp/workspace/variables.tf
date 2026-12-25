@@ -151,6 +151,18 @@ variable "agent_identities" {
   }
 }
 
+variable "agent_kubernetes_base" {
+  type        = map(list(string))
+  default     = {}
+  description = "Kubernetes groups every agent identity gets, per Teleport kube cluster, on top of its own agent_identities kubernetes, e.g. { homelab = [\"teleport:devagent\"] }. The cluster's RBAC decides what they may do."
+}
+
+variable "agent_kubernetes_groups" {
+  type        = map(string)
+  default     = {}
+  description = "A plain-language description of what each Kubernetes group may do, by group name, for the access summary each agent's Claude is given (/etc/devbox/agent-access/<name>.md). Keep it in step with the cluster's RBAC; agents are also told to check with kubectl auth can-i --list. A group without one is listed by name only."
+}
+
 variable "agent_default_identity" {
   type        = string
   description = "The identity devbox-agent runs as for a plain shell or command (no -C), unless told otherwise (--as). A key of agent_identities."
@@ -169,6 +181,8 @@ variable "agent_identity" {
       spiffe_path       = string
       jwt_path          = string
       credential_config = string
+      # Named in the identity's access summary.
+      service_account_email = optional(string)
     }))
     # Secret Manager secrets with the agents' Claude credentials: the Console
     # agents workspace's API key, and a `claude setup-token` token for your
