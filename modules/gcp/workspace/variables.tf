@@ -242,6 +242,26 @@ variable "dev_shell" {
   }
 }
 
+variable "agent_shell" {
+  type        = string
+  default     = "/bin/bash"
+  description = "The agent users' interactive shell, for `devbox-agent` with no command: /bin/bash or /usr/bin/zsh. Commands (Claude Code's included) always run in bash with a clean environment."
+  validation {
+    condition     = contains(["/bin/bash", "/usr/bin/zsh"], var.agent_shell)
+    error_message = "agent_shell is /bin/bash or /usr/bin/zsh."
+  }
+}
+
+variable "agent_shell_files" {
+  type        = list(string)
+  default     = []
+  description = "Paths in dev's home (relative, e.g. .zshrc or .config/starship.toml) that devbox-agent copies into the agent user's home at each launch: the cosmetic part of your shell (prompt, plugins, themes). Copies go one way, dev to agent. Never list git config, hooks, credentials, or anything holding a token (atuin's account data, ~/.config/gh)."
+  validation {
+    condition     = alltrue([for f in var.agent_shell_files : can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", f)) && !strcontains("/${f}/", "/../") && !can(regex("^\\.(gitconfig|config/git|config/gh|ssh|gnupg|local/share/atuin|claude|docker|kube)(/|$)", f))])
+    error_message = "agent_shell_files are relative paths in dev's home, and may not be git config, gh, SSH, GnuPG, atuin data, Claude, Docker or kube config."
+  }
+}
+
 variable "dev_git" {
   type = object({
     name        = string

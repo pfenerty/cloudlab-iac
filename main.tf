@@ -74,6 +74,16 @@ module "workspace" {
   dev_shell    = "/usr/bin/zsh"
   dev_dotfiles = "pfenerty/dotfiles"
 
+  # Agents' interactive shells (devbox-agent with no command) look like
+  # yours: zsh with the cosmetic part of your dotfiles, copied from your home
+  # at each launch. Not your git config, hooks or atuin account.
+  agent_shell = "/usr/bin/zsh"
+  agent_shell_files = [
+    ".zshrc", ".zsh_plugins.txt", ".antidote", ".cache/antidote",
+    ".config/starship.toml", ".config/eza", ".config/bat", ".config/atuin/config.toml",
+    ".config/lazygit", ".config/k9s", ".config/btop",
+  ]
+
   # GitHub for agents: Octo STS trades each identity's Teleport JWT for a
   # token of the cloudlab-agents App, limited to the identity's trust policy
   # (github.tf). github.tf also makes the App's PRs need your approval.

@@ -154,6 +154,8 @@ resource "google_compute_instance_template" "this" {
       devbox_dotfiles           = trimsuffix(file("${path.module}/devbox-dotfiles.sh"), "\n")
       dev_dotfiles              = coalesce(var.dev_dotfiles, "")
       dev_shell                 = var.dev_shell
+      agent_shell               = var.agent_shell
+      agent_shell_files         = var.agent_shell_files
       checkouts                 = local.checkouts
       claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
       github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
