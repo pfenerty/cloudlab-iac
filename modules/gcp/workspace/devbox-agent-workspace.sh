@@ -68,11 +68,13 @@ shift 2
 
 # Includes first, so the repo's hooks and Flox environment find them. A
 # missing include warns: flox will say what it lacks.
+include_dirs=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
   if [ $# -lt 2 ]; then
     echo "devbox-agent: include $1 has no URL" >&2
     exit 2
   fi
+  include_dirs+=("$HOME/$1")
   clone_or_fetch "$1" "$2" ||
     echo "devbox-agent: no ~/$1 (is the GitHub App installed on $2?)" >&2
   shift 2
@@ -82,6 +84,17 @@ done
 
 clone_or_fetch "$rel" "$url"
 cd "$HOME/$rel"
+
+# A Flox environment that sets credential variables is overridden (see
+# devbox-agent-env), but say so: it means the repo expects something the
+# agent won't get.
+auth_vars='KUBECONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_[A-Z_]+|CLOUDSDK_CORE_(PROJECT|ACCOUNT)|GH_TOKEN|GITHUB_TOKEN'
+for d in "$HOME/$rel" "${include_dirs[@]}"; do
+  m=$d/.flox/env/manifest.toml
+  [ -f "$m" ] || continue
+  hits=$(grep -nE "(^|[^A-Za-z0-9_])($auth_vars)([^A-Za-z0-9_]|$)" "$m" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+  [ -z "$hits" ] || printf 'devbox-agent: %s sets credential variables; the agent'"'"'s own replace them:\n%s\n' "$m" "$hits" >&2
+done
 # devbox-agent-env puts the agent's credentials back in front of anything the
 # environment set (lab-njv, lab-gn6).
 if [ -f .flox/env/manifest.toml ]; then
