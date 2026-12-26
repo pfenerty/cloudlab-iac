@@ -1,0 +1,84 @@
+# Your access: {{.User}}
+
+You run on the devbox as {{.User}}, the coding agents' identity "{{.Name}}". This
+is everything it can reach; anything not listed, it can't. Other identities
+have other access. If a task needs access you lack, say so and stop: don't
+work around it, and don't borrow another user's credentials. The human
+grants access in pfenerty/cloudlab-iac (main.tf, agent_identities) and in each
+cluster's RBAC. Re-read this file any time: /etc/devbox/agent-access/{{.Name}}.md
+
+## Kubernetes, through Teleport
+{{- if not .Kubernetes}}
+
+None.
+{{- else}}
+
+kubeconfig: {{.Kubeconfig}}. tbot keeps its short-lived certificates renewed;
+there is no login step. ~/.kube/config links to it, so plain kubectl finds
+it; don't set KUBECONFIG.
+`kubectl config get-contexts` lists one context per cluster. If the file is
+missing, tbot isn't running (`systemctl status devbox-agent-{{.Name}}-tbot`):
+tell the human; don't look for other credentials. kubectl, tkn and flux come
+from the checkout's Flox environment (devbox-agent -C starts Claude inside
+it); if one is missing there, say so.
+{{- range $cluster, $groups := .Kubernetes}}
+
+Cluster {{$cluster}}, as {{join $groups ", "}}:
+{{- range $groups}}
+- {{.}}: {{groupDoc .}}
+{{- end}}
+{{- end}}
+
+The cluster's RBAC is the authority. Check before you try:
+`kubectl auth can-i --list -n NAMESPACE`, or `kubectl auth can-i VERB
+RESOURCE -n NAMESPACE`. A Forbidden error is the access working as designed,
+not a fault to fix.
+{{- end}}
+
+## GitHub{{if .AppSlug}}, as {{.AppSlug}}[bot]{{end}}
+{{- if not .GitHub}}
+
+None.
+{{- else}}
+
+git and gh fetch a short-lived token for each repository's owner on their
+own (Octo STS); there is no login step and no key on the box.
+{{- range $owner, $g := .GitHub}}
+{{- if $g.Repositories}}
+- May change: {{ownerRepos $owner $g.Repositories}} ({{permissions $g.Permissions}})
+{{- end}}
+{{- if $g.Read}}
+- May only read: {{ownerRepos $owner $g.Read}}
+{{- end}}
+{{- end}}
+- Every other repository: no access (public ones can still be cloned
+  anonymously).
+{{- if .Reviewer}}
+
+You can't merge pull requests: default branches need an approving review
+from {{.Reviewer}}. When you open a PR, request that review (gh pr create adds
+--reviewer {{.Reviewer}} if you leave it out), then stop at the PR and tell the
+user it's ready. Pushing to a PR after approval needs the approval again.
+Don't try to merge, bypass the rules, or push to a default branch.
+{{- end}}
+{{- end}}
+
+## Google Cloud
+{{- if .ServiceAccount}}
+
+Service account {{.ServiceAccount}}. gcloud finds it in its config
+(~/.config/gcloud), and the Google SDKs as Application Default Credentials;
+there is no login step, and setting GOOGLE_APPLICATION_CREDENTIALS or
+CLOUDSDK_* auth variables only takes it away. It has only what is granted to
+that account.
+{{- else}}
+
+Its own Google service account, from gcloud's config (~/.config/gcloud) and
+Application Default Credentials; only what is granted to that account.
+{{- end}}
+
+## On this machine
+
+No sudo. No VM metadata server (the VM's Google identity). Nothing in
+/home/dev or other identities' homes. Docker is your own rootless daemon: no
+privileged containers.

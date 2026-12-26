@@ -4,8 +4,10 @@
 # checks it strictly against the devbox tool's schema (internal/config): a
 # field Terraform writes that the schema lacks, or a value it refuses, fails.
 # Then compares it with the Go tests' copy (internal/config/testdata/
-# sample.json), which --update rewrites. Needs no cloud account. Run by CI
-# (.github/workflows/checks.yml).
+# sample.json), and each identity's access summary as Terraform renders it
+# (agent-access.md.tftpl) with the copies the Go renderer is tested against
+# (internal/box/testdata/access-<name>.md); --update rewrites them. Needs no
+# cloud account. Run by CI (.github/workflows/checks.yml).
 #
 # Usage: scripts/check-devbox-config [--update]
 set -euo pipefail
@@ -13,21 +15,31 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 module="$root/modules/gcp/workspace"
 sample="$root/internal/config/testdata/sample.json"
+access="$root/internal/box/testdata"
 rendered="$(mktemp)"
-trap 'rm -f "$rendered"' EXIT
+tmp="$(mktemp -d)"
+trap 'rm -rf "$rendered" "$tmp"' EXIT
 
 cd "$module"
 [ -d .terraform ] || tofu init -backend=false -input=false >/dev/null
 # base64 so tofu console's string quoting can't change a character.
-echo 'base64encode(local.devbox_config)' | tofu console -var-file=tests/boot-script.tfvars |
-  tr -d '"\n' | base64 -d | jq -S . >"$rendered"
+render() { # EXPR: a string, exactly as Terraform has it
+  echo "base64encode($1)" | tofu console -var-file=tests/boot-script.tfvars | tr -d '"\n' | base64 -d
+}
+render local.devbox_config | jq -S . >"$rendered"
+for name in $(jq -r '.agents | keys[]' "$rendered"); do
+  render "local.agent_access_md[\"$name\"]" >"$tmp/access-$name.md"
+done
 
 go -C "$root" run ./cmd/devbox config validate --strict - <"$rendered"
 
 if [ "${1:-}" = --update ]; then
   cp "$rendered" "$sample"
-  echo "Updated $sample."
-elif ! diff -u "$sample" "$rendered"; then
-  echo "check-devbox-config: $sample is stale: run scripts/check-devbox-config --update" >&2
+  mkdir -p "$access"
+  rm -f "$access"/access-*.md
+  cp "$tmp"/access-*.md "$access/"
+  echo "Updated $sample and $access/access-*.md."
+elif ! diff -u "$sample" "$rendered" || ! diff -ru --exclude='*.json' "$access" "$tmp"; then
+  echo "check-devbox-config: the Go tests' copies are stale: run scripts/check-devbox-config --update" >&2
   exit 1
 fi

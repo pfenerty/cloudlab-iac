@@ -40,7 +40,7 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/gcp/teleport` | The same on Google Cloud. `modules/gcp/` holds the GCP side of the migration |
 | `modules/gcp/workspace` | The cloud dev workspace (template, data disk, Teleport GCP join) |
 | `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
-| `cmd/devbox`, `internal/` | The devbox tool (Go, ADR 0001): the workspace's Mac side today (up, repo, down, status, ssh, admin, check, snapshot, tailnet, config), its on-box helpers next. `internal/config` is the devbox-config contract's schema |
+| `cmd/devbox`, `internal/` | The devbox tool (Go, ADR 0001): the workspace's Mac side (`internal/cli`: up, repo, down, status, ssh, admin, check, snapshot, tailnet, config) and its on-box helpers (`internal/box`: one multi-call binary, linked as devbox-agent, devbox-check, ...; deployed by the NixOS image, lab-9v1.5). `internal/config` is the devbox-config contract's schema |
 | `scripts/devbox` | Shim: builds `cmd/devbox` from the checkout and runs it |
 | `scripts/check-devbox-config` | Renders the workspace's devbox-config with sample inputs and validates it strictly against `internal/config` (CI) |
 | `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
@@ -71,8 +71,11 @@ scripts/check-devbox-config  # renders devbox-config, validates it against the G
 
 The devbox-config document (`modules/gcp/workspace/config.tf`) and its schema
 (`internal/config`) change together. `scripts/check-devbox-config --update`
-refreshes the Go tests' copy of the render. A field that isn't additive bumps
-the document's `version`.
+refreshes the Go tests' copies of the render and of each identity's access
+summary (the Go renderer, `internal/box/templates`, must match
+`agent-access.md.tftpl` until cut-over). A field that isn't additive bumps
+the document's `version`. Until cut-over (lab-9v1.7), a change to a helper
+the boot template embeds lands in both its bash and `internal/box`.
 
 Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs v0.20.0
 (newer versions change the table style), never edited by hand. A checkov
