@@ -17,8 +17,8 @@
 # branch need an admin too.
 #
 # Private repos can't have rulesets on GitHub Free, so the App's private repos
-# (planning, infra-planning, dotfiles, ocidex-web, ...) are fenced only by
-# where the App is installed. Keep that list short.
+# are fenced only by where the App is installed: agent_app_installation
+# below, the repositories some identity is granted and no others.
 #
 # The provider authenticates with GITHUB_TOKEN, or else `gh auth token`.
 provider "github" {
@@ -26,11 +26,31 @@ provider "github" {
 }
 
 locals {
-  # Public, not archived, and in the App's installation (it is installed on
-  # all of pfenerty's repos). Archived repos are read-only already.
+  # Where the cloudlab-agents App is installed, per owner: "Only select
+  # repositories", set by hand in GitHub (Settings > Applications > Installed
+  # GitHub Apps > cloudlab-agents > Configure, and the same under each
+  # organization's settings). It's exactly the repositories agent_identities'
+  # github grants name (repositories and read), plus the owner's .github,
+  # where Octo STS reads the trust policies through the App. An App token
+  # can't reach any other repository, whatever a policy says, so dotfiles and
+  # the other private repos stay out of agents' reach.
+  #
+  # Drift: the agent_app_installation check fails the plan when a grant names
+  # a repository missing here (install the App there by hand, then add it),
+  # or this lists one no grant needs (uninstall it, then remove it). Nothing
+  # here can read the installation itself, so after changing it in GitHub,
+  # compare its list with this one by eye.
+  agent_app_installation = {
+    pfenerty    = [".github", "apko-cicd", "homelab", "ocidex", "planning"]
+    tektonic-ci = [".github", "cache-gcs", "core", "reporter-github"]
+  }
+
   # The only approver that counts. Must have write access to each repo.
   agent_pr_approver = "pfenerty"
 
+  # Every public, non-archived repo, installed or not: one added to the
+  # App's installation later is guarded already. Archived repos are
+  # read-only.
   agent_guarded_repos = toset([
     ".github",
     "apko-cicd",
@@ -183,6 +203,19 @@ locals {
       }
     ]
   ])...)
+}
+
+check "agent_app_installation" {
+  assert {
+    condition = alltrue([
+      for owner in local.agent_github_owners :
+      toset(lookup(local.agent_app_installation, owner, [])) == toset(concat([".github"], flatten([
+        for i in values(local.agent_identities) :
+        concat(try(i.github[owner].repositories, []), try(i.github[owner].read, []))
+      ])))
+    ])
+    error_message = "agent_app_installation must list exactly the repositories agent_identities' github grants name, plus .github, per owner. Change the App's installation in GitHub to match, then this list."
+  }
 }
 
 check "agent_github_owners" {
