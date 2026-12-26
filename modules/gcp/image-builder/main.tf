@@ -3,8 +3,8 @@
 # Federation. No key anywhere.
 #
 # GitHub signs each job's OIDC token; Google accepts it only from that
-# repository (by ID), that workflow file and that branch, and lets exactly
-# that subject act as the builder service account. The account's role covers
+# repository (by ID), that workflow file and that branch, and lets only
+# those runs act as the builder service account. The account's role covers
 # making a VM, waiting on it and turning its disk into an image, and an IAM
 # condition limits it to instances, disks and images named name_prefix*: it
 # can't touch the devbox, its data disk, or anything else here. The build VM
@@ -16,7 +16,6 @@ data "google_project" "this" {
 
 locals {
   workflow_ref = "${var.github_repository}/${var.github_workflow}@refs/heads/${var.github_branch}"
-  subject      = "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"
 }
 
 # A deleted pool or provider lingers for 30 days and blocks its ID from reuse.
@@ -35,8 +34,8 @@ resource "google_iam_workload_identity_pool_provider" "devbox_image" {
   description                        = "${local.workflow_ref} only"
 
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.repository" = "assertion.repository"
+    "google.subject"          = "assertion.sub"
+    "attribute.repository_id" = "assertion.repository_id"
   }
   # Any other repository, workflow or branch is refused before IAM is asked.
   attribute_condition = join(" && ", [
@@ -60,7 +59,10 @@ resource "google_service_account" "builder" {
 resource "google_service_account_iam_member" "workflow" {
   service_account_id = google_service_account.builder.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/${local.subject}"
+  # By repository ID, not subject: GitHub's subject format varies (this
+  # repository uses immutable, ID-based subjects). The provider's condition
+  # has already pinned the repository, workflow file and branch.
+  member = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${var.github_repository_id}"
 }
 
 resource "google_project_iam_custom_role" "builder" {
