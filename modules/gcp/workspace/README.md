@@ -209,20 +209,34 @@ console, by hand (lab-ted). Check it after each change to the tailnet
 policy:
 
 1. **Device approval** on (Settings, Device management). A new data disk is
-   a new device: approve it once, after `scripts/devbox tailnet`'s sign-in.
+   a new device: approve it once, after `scripts/devbox tailnet`'s sign-in,
+   then put its new address in the policy's `hosts` entry for `devbox` (step
+   3) and remove the old device from Machines.
 2. **Key expiry** on for `devbox` and your iPhone (the default, 180 days):
    don't disable it on either. When it lapses, sign in again with the link
    `scripts/devbox tailnet` shows.
 3. **Grants.** `devbox` is your device, not tagged (Rex lets in its owner's
-   user, which a tag would take away). Nothing but your own devices should
-   reach it: the shape is a grant from `autogroup:member` to
-   `autogroup:self`, with no broader grant (the default allow-all policy, or
-   one for homelab's tagged devices, such as the operator's proxies or tsidp)
-   whose destination also covers your devices. Rex listens on 443.
-4. **Tailnet Lock**: worth turning on, but check homelab first. With it on,
-   every new node needs a signature from a signing node (your Mac), and the
-   Kubernetes operator adds nodes as it creates proxies, so they'd need
-   pre-signed auth keys. Rex's devbox node needs signing once per data disk
+   user, which a tag would take away). The policy has no allow-all rule;
+   every path is a grant:
+   - `autogroup:member` to `autogroup:self`: your own devices, including
+     `devbox` (Rex listens on 443).
+   - `autogroup:member` to `autogroup:internet`: Mullvad exit nodes.
+   - `autogroup:member` to homelab's tags (`tag:k8s`, `tag:k8s-operator` and
+     `tag:tsidp` on 443), plus their app grants (kubectl impersonation, the
+     tsidp admin UI and claims).
+   - Homelab's tags to each other, and to nothing else.
+
+   Policy `tests` hold that shape: each homelab tag is denied `devbox:443`
+   (and `tag:k8s` `devbox:22`), and you are accepted on `devbox:443`, where
+   `devbox` is a `hosts` entry with its tailnet address. The console refuses
+   a policy edit that breaks them, so a grant that widens to your devices
+   can't be saved by accident.
+4. **Tailnet Lock**: off, deferred (lab-ted). With it on, every new node
+   needs a signature from a signing node (your Mac), and the Kubernetes
+   operator adds nodes as it creates proxies, with keys minted through its
+   OAuth client that can't be signed in advance: each proxy would wait for a
+   hand signature. The grants already keep homelab off `devbox`. If it's
+   turned on later, Rex's devbox node needs signing once per data disk
    (`tailscale lock sign`).
 5. **Configuration audit logs** (Logs, in the admin console) record who
    changed the policy and approved devices. Look there if `devbox` changes
