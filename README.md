@@ -22,7 +22,10 @@ first, clusters later.
 | Talos Kubernetes clusters, bootstrapped into Flux | [`modules/talos-cluster`](modules/talos-cluster) | AWS, to be migrated |
 
 Nothing accepts inbound connections except the Teleport proxy on 443.
-Clusters and the workspace dial out to it.
+Clusters and the workspace dial out to it. The one other way in is the dev
+workspace's Rex server on your tailnet, for Rex on iPhone: it reaches the
+unprivileged `dev` user only, and root on the box takes Teleport and MFA
+([details](modules/gcp/workspace#the-tailnet-is-a-second-front-door)).
 
 ## Modules
 
