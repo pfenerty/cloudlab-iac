@@ -1,0 +1,38 @@
+variable "project_id" {
+  type        = string
+  description = "The project the images, and the throwaway build VMs, live in."
+}
+
+variable "name_prefix" {
+  type        = string
+  default     = "devbox-image-"
+  description = "The builder may create and delete only instances, disks and images whose names start with this (scripts/devbox-image names them so)."
+}
+
+variable "github_repository" {
+  type        = string
+  description = "OWNER/REPO whose workflow builds the images."
+}
+
+variable "github_repository_id" {
+  type        = number
+  description = "That repository's numeric ID: names can be reused after a rename or deletion, IDs can't."
+}
+
+variable "github_workflow" {
+  type        = string
+  default     = ".github/workflows/devbox-image.yml"
+  description = "The workflow file allowed to act as the builder, and only from the default branch."
+}
+
+variable "github_branch" {
+  type        = string
+  default     = "main"
+  description = "The only branch whose runs of the workflow are trusted."
+}
+
+variable "pool_id" {
+  type        = string
+  default     = "github-actions"
+  description = "Workload Identity pool ID for GitHub Actions. A deleted pool blocks its ID for 30 days."
+}

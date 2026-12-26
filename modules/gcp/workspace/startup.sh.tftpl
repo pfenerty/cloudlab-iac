@@ -21,8 +21,20 @@ bind /data/home /home
 
 # /nix stays on the boot disk. Flox's installer refuses an existing store, and
 # its cleanup then empties /nix, so a persistent one can't survive a reinstall.
-# Packages re-download on each new VM; the workspace image (when it exists)
-# can pre-load them.
+# The devbox image holds the store instead (below).
+
+# --- Packages ---------------------------------------------------------------
+# Docker, Teleport and tbot, Flox, gh, zsh, the rootless-Docker helpers:
+# devbox-packages.sh installs whichever are missing. The devbox image
+# (scripts/devbox-image) has them all, plus a Nix store with devbox-base and
+# every mapped repository's Flox environment, so on it this installs nothing.
+# On a stock Ubuntu image it installs everything (a few minutes slower), and
+# devbox-check warns that the image is missing or stale.
+cat > /usr/local/sbin/devbox-packages <<'DEVBOX_PACKAGES'
+${devbox_packages}
+DEVBOX_PACKAGES
+chmod 0755 /usr/local/sbin/devbox-packages
+/usr/local/sbin/devbox-packages "${teleport_version}"
 
 # --- The dev user -----------------------------------------------------------
 # A fixed UID, so files on the data disk keep their owner across VMs.
@@ -198,15 +210,6 @@ loginctl enable-linger ${a.user}
 # is still reachable and still powers itself off.
 
 # --- Teleport node ----------------------------------------------------------
-if ! dpkg-query -W -f='$${Version}' teleport 2>/dev/null | grep -qx "${teleport_version}"; then
-  . /etc/os-release
-  curl -fsSL --retry 10 --retry-all-errors https://apt.releases.teleport.dev/gpg \
-    -o /usr/share/keyrings/teleport-archive-keyring.asc
-  echo "deb [signed-by=/usr/share/keyrings/teleport-archive-keyring.asc] https://apt.releases.teleport.dev/$${ID} $${VERSION_CODENAME} stable/v${teleport_major_version}" \
-    > /etc/apt/sources.list.d/teleport.list
-  apt-get update
-  apt-get install -y "teleport=${teleport_version}"
-fi
 cat > /etc/teleport.yaml <<'TELEPORT_CONFIG'
 ${teleport_config}
 TELEPORT_CONFIG
@@ -381,10 +384,6 @@ echo br_netfilter > /etc/modules-load.d/br_netfilter.conf
 modprobe br_netfilter
 mkdir -p /etc/docker
 echo '{"data-root": "/data/docker"}' > /etc/docker/daemon.json
-if ! command -v docker >/dev/null; then
-  apt-get update
-  apt-get install -y docker.io docker-compose-v2 docker-buildx git curl jq zsh
-fi
 systemctl enable --now docker
 
 # --- Rootless Docker for agent users ----------------------------------------
@@ -397,11 +396,6 @@ systemctl enable --now docker
 # can't reach the box's loopback (--disable-host-loopback). Enough for
 # testcontainers, Playwright and builds; not for privileged containers
 # (Talos-in-Docker), which stay with dev or scratch VMs.
-if ! command -v rootlesskit >/dev/null || ! command -v newuidmap >/dev/null ||
-  ! command -v slirp4netns >/dev/null; then
-  apt-get install -y rootlesskit uidmap slirp4netns dbus-user-session ||
-    { apt-get update && apt-get install -y rootlesskit uidmap slirp4netns dbus-user-session; }
-fi
 install -d -m 0755 /usr/local/lib/devbox
 cat > /usr/local/lib/devbox/dockerd-rootless.sh <<'DOCKERD_ROOTLESS'
 ${dockerd_rootless}
@@ -448,18 +442,6 @@ runuser -u ${a.user} -- env XDG_RUNTIME_DIR=/run/user/${a.uid} \
   sh -c 'systemctl --user daemon-reload && systemctl --user restart devbox-agent-docker.service' ||
   echo "devbox: couldn't start ${a.user}'s rootless Docker; see journalctl --user -M ${a.user}@ -u devbox-agent-docker" >&2
 %{ endfor ~}
-
-# --- Flox -------------------------------------------------------------------
-# Installed fresh on every VM: /nix is on the boot disk (see above).
-if ! command -v flox >/dev/null; then
-  curl -fsSL --retry 10 --retry-all-errors -o /tmp/flox.deb \
-    "https://downloads.flox.dev/by-env/stable/deb/flox.$(uname -m)-linux.deb"
-  apt-get install -y /tmp/flox.deb
-fi
-# Only root may tell the Nix daemon to trust unsigned paths or extra
-# substituters. That's Nix's default; say so, so a later nix.conf can't widen
-# it to the agents by accident.
-grep -qx 'trusted-users = root' /etc/nix/nix.conf || echo 'trusted-users = root' >> /etc/nix/nix.conf
 
 # --- devbox-base: every session's tools (lab-is9) ---------------------------
 # One Flox environment (env/devbox-base next to this template) with the tools
@@ -702,9 +684,6 @@ fi
 # Octo STS go, on a VM that still has them.
 rm -f /usr/local/sbin/devbox-github-mint /etc/sudoers.d/80-devbox-agent-github
 %{ if github_sts_url != "" ~}
-if ! command -v gh >/dev/null; then
-  apt-get install -y gh || { apt-get update && apt-get install -y gh; }
-fi
 install -d -m 0755 /usr/local/lib/devbox-agent/bin
 rm -f /usr/local/bin/devbox-github-token
 cat > /usr/local/lib/devbox-agent/bin/devbox-github-token <<'TOKEN'

@@ -189,3 +189,22 @@ resource "github_repository_file" "agent_trust_policy_tektonic_ci" {
   commit_message      = "chore: Octo STS policy ${each.key} for the coding agents (pfenerty/cloudlab-iac github.tf)"
   overwrite_on_create = true
 }
+
+# The devbox image workflow's settings (.github/workflows/devbox-image.yml):
+# which Google identity it acts as, and what it builds. None is secret, so
+# they're variables, not secrets.
+data "github_repository" "cloudlab_iac" {
+  full_name = "pfenerty/cloudlab-iac"
+}
+
+resource "github_actions_variable" "devbox_image" {
+  for_each = {
+    DEVBOX_IMAGE_WIF_PROVIDER    = module.image_builder.workload_identity_provider
+    DEVBOX_IMAGE_SERVICE_ACCOUNT = module.image_builder.service_account
+    DEVBOX_IMAGE_CONFIG          = jsonencode(local.devbox_image_config)
+  }
+
+  repository    = data.github_repository.cloudlab_iac.name
+  variable_name = each.key
+  value         = each.value
+}

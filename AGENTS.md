@@ -39,7 +39,9 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/teleport` | Standalone self-hosted Teleport server (AWS) |
 | `modules/gcp/teleport` | The same on Google Cloud. `modules/gcp/` holds the GCP side of the migration |
 | `modules/gcp/workspace` | The cloud dev workspace (template, data disk, Teleport GCP join) |
+| `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
 | `scripts/devbox` | Mac side of the workspace: up, down, status, ssh, snapshot |
+| `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |
 | `docs/hardening.md` | STIG/CIS accounting |
@@ -59,9 +61,12 @@ pre-commit run --all-files   # tflint, terraform-docs, checkov (see CONTRIBUTING
 Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs, never
 edited by hand.
 
-Packer (for `modules/workspace/image`) is not in the Flox env: it's
-BSL-licensed, so Nix builds it from source, which takes a long time and a lot of
-disk. Install it separately (e.g. Homebrew).
+The devbox image is built without Packer: `scripts/devbox-image` runs
+`devbox-image-build.sh` as a throwaway VM's startup script and images its
+disk. System packages belong in `modules/gcp/workspace/devbox-packages.sh`,
+which both the image build and the boot script run, never in
+`startup.sh.tftpl` directly. Changes to it or to devbox-base rebuild the image
+on merge.
 
 ## Issue tracking
 

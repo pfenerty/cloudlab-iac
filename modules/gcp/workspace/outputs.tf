@@ -45,3 +45,15 @@ output "service_account_email" {
   description = "The VM's service account, which the Teleport join token admits."
   value       = google_service_account.this.email
 }
+
+output "image_build" {
+  description = "What scripts/devbox-image builds the devbox image with, so it matches this template: machine type, subnetwork, boot disk size, Teleport version, and the repositories whose Flox environments it preloads (every mapped checkout). Not secret."
+  value = {
+    machine_type      = var.machine_type
+    subnetwork        = google_compute_subnetwork.this.self_link
+    disk_size_gb      = var.boot_disk_size
+    teleport_version  = var.teleport_version
+    base_image_family = "ubuntu-2404-lts-arm64"
+    repos             = sort(keys(local.checkouts))
+  }
+}

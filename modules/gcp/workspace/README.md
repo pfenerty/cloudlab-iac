@@ -37,13 +37,41 @@ A spot preemption does the same. To hold it up through a long unattended job,
 
 | Persists (data disk) | Rebuilt with every VM |
 |---|---|
-| `/home` (repos, `~/.claude`, gh/git config, dotfiles) | The OS, apt packages |
-| Docker images, volumes, build cache (`/data/docker`) | `/nix`: Flox packages re-download, about a minute on Google's network |
+| `/home` (repos, `~/.claude`, gh/git config, dotfiles) | The OS and its packages (from the devbox image) |
+| Docker images, volumes, build cache (`/data/docker`) | `/nix`: the Nix store (from the devbox image) |
 | The Teleport node's identity (`/data/teleport`) | Anything outside `/home` you changed by hand |
 
 `/nix` can't persist: Flox's installer refuses an existing store, and its
-cleanup then empties `/nix`. A baked workspace image can pre-load packages
-instead.
+cleanup then empties `/nix`. The devbox image pre-loads it instead.
+
+## The image
+
+VMs boot from the newest image in the `devbox` family: stock Ubuntu with
+Docker, Teleport and tbot, Flox, gh and zsh installed, and a Nix store holding
+devbox-base and every mapped repository's Flox environment (the template's
+`checkouts`, plus each identity's repos). Entering a repo's environment
+downloads nothing, unless its lock changed since the image was built.
+
+```sh
+scripts/devbox-image build   # build one now (from the Mac, gcloud logged in)
+scripts/devbox-image list    # the family, newest first; the newest 3 are kept
+```
+
+[`devbox-packages.sh`](devbox-packages.sh) lists the system packages. The
+image build runs it, and so does every boot, which then installs only what the
+image lacks: on stock Ubuntu, everything. `devbox check` warns when a boot had
+to install anything (no image, or one older than the template, such as after a
+Teleport upgrade).
+
+GitHub Actions builds the image (`.github/workflows/devbox-image.yml`) when
+devbox-base, `devbox-packages.sh` or the build scripts change on main, every
+Monday (Ubuntu's updates, and the repositories' locks), and on demand. It
+acts in Google Cloud as `devbox-image-builder`, through Workload Identity
+Federation, trusted only for that workflow on main
+([`../image-builder`](../image-builder)), and can touch only instances, disks
+and images named `devbox-image-*`. The build VM has no service account.
+Actions reads only public repositories' locks; a build from the Mac also
+reads the private ones gh can.
 
 ## Boot
 
