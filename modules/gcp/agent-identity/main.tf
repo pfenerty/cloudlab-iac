@@ -101,8 +101,9 @@ locals {
 
 # Secrets only agents may read: the containers, here; the values, never.
 # Each value is added by hand (gcloud secrets versions add ... --data-file=-),
-# so it never reaches Terraform state. Every agent identity's service account
-# reads them through its federated identity; nothing else is granted access.
+# so it never reaches Terraform state. Each secret is readable by the service
+# accounts of its readers alone, through their federated identities; nothing
+# else is granted access.
 resource "google_project_service" "secretmanager" {
   project            = var.project_id
   service            = "secretmanager.googleapis.com"
@@ -116,7 +117,7 @@ resource "google_secret_manager_secret" "agent" {
   secret_id = each.key
   labels    = { purpose = "devbox-agent" }
   annotations = {
-    description = each.value
+    description = each.value.description
   }
 
   replication {
@@ -128,10 +129,9 @@ resource "google_secret_manager_secret" "agent" {
 
 resource "google_secret_manager_secret_iam_member" "agent" {
   for_each = {
-    for pair in setproduct(keys(var.secrets), var.identities) : "${pair[0]}/${pair[1]}" => {
-      secret   = pair[0]
-      identity = pair[1]
-    }
+    for g in flatten([
+      for id, s in var.secrets : [for r in distinct(s.readers) : { secret = id, identity = r }]
+    ]) : "${g.secret}/${g.identity}" => g
   }
 
   project   = var.project_id

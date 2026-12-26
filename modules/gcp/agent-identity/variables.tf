@@ -46,10 +46,23 @@ variable "jwt_path_format" {
 }
 
 variable "secrets" {
-  type = map(string)
+  type = map(object({
+    description = string
+    # The identities whose service accounts may read it. Only those that use
+    # it: the Claude credential agent_claude_auth doesn't pick needs none.
+    readers = optional(list(string), [])
+  }))
   default = {
-    agent-anthropic-api-key  = "Claude API key from the Anthropic Console's agents workspace, for Claude Code as the agent users"
-    agent-claude-oauth-token = "Claude Code token for the user's subscription (claude setup-token), for Claude Code as the agent users"
+    agent-anthropic-api-key = {
+      description = "Claude API key from the Anthropic Console's agents workspace, for Claude Code as the agent users"
+    }
+    agent-claude-oauth-token = {
+      description = "Claude Code token for the user's subscription (claude setup-token), for Claude Code as the agent users"
+    }
   }
-  description = "Secrets every agent identity may read, by ID, with what each holds. Only the containers are created; add each value with gcloud."
+  description = "Secrets for agent identities, by ID: what each holds, and which identities may read it (none unless listed). Only the containers are created; add each value with gcloud."
+  validation {
+    condition     = alltrue(flatten([for s in var.secrets : [for r in s.readers : contains(var.identities, r)]]))
+    error_message = "A secret's readers must be identities."
+  }
 }
