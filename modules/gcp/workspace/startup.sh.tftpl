@@ -480,6 +480,12 @@ cat > /etc/devbox/agent-shell-files <<'AGENT_SHELL_FILES'
 ${f}
 %{ endfor ~}
 AGENT_SHELL_FILES
+# devbox-repo OWNER/REPO: a mapped repository's clones and environments, for
+# you and its agent identity (`devbox up --repo`, `devbox repo`).
+cat > /usr/local/bin/devbox-repo <<'DEVBOX_REPO'
+${devbox_repo}
+DEVBOX_REPO
+chmod 0755 /usr/local/bin/devbox-repo
 cat > /usr/local/bin/devbox-dotfiles <<'DEVBOX_DOTFILES'
 ${devbox_dotfiles}
 DEVBOX_DOTFILES
