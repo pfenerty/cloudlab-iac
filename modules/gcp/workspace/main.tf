@@ -132,10 +132,9 @@ resource "google_compute_instance_template" "this" {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
     startup-script = templatefile("${path.module}/startup.sh.tftpl", {
-      teleport_major_version = split(".", var.teleport_version)[0]
-      teleport_version       = var.teleport_version
-      idle_minutes           = var.idle_minutes
-      max_uptime_hours       = var.max_uptime_hours
+      teleport_version = var.teleport_version
+      idle_minutes     = var.idle_minutes
+      max_uptime_hours = var.max_uptime_hours
       teleport_config = templatefile("${path.module}/teleport.yaml.tftpl", {
         node_name  = var.name
         proxy_addr = var.teleport_proxy_addr
@@ -151,6 +150,7 @@ resource "google_compute_instance_template" "this" {
       devbox_base_manifest      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.toml"), "\n")
       devbox_base_lock          = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.lock"), "\n")
       devbox_base_profile       = trimsuffix(file("${path.module}/devbox-base-profile.sh"), "\n")
+      devbox_packages           = file("${path.module}/devbox-packages.sh")
       devbox_dotfiles           = trimsuffix(file("${path.module}/devbox-dotfiles.sh"), "\n")
       dev_dotfiles              = coalesce(var.dev_dotfiles, "")
       dev_shell                 = var.dev_shell

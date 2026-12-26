@@ -39,3 +39,8 @@ output "teleport_inputs" {
     workspace = module.workspace.teleport
   }
 }
+
+output "devbox_image" {
+  description = "scripts/devbox-image's settings: where and how to build the devbox image so it matches the workspace's template. Not secret; also the DEVBOX_IMAGE_CONFIG repository variable."
+  value       = local.devbox_image_config
+}

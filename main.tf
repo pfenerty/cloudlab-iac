@@ -51,6 +51,30 @@ module "teleport" {
 
 # The cloud dev workspace: a spot Arm VM created on demand by scripts/devbox,
 # reached only through Teleport, with a persistent data disk.
+# The devbox image: what the workspace's VMs boot from, built by a GitHub
+# Actions workflow (scripts/devbox-image, .github/workflows/devbox-image.yml)
+# that acts in Google Cloud only through this module's identity. The workflow
+# reads its settings from the DEVBOX_IMAGE_* repository variables (github.tf).
+module "image_builder" {
+  source = "./modules/gcp/image-builder"
+
+  project_id           = local.project_id
+  github_repository    = "pfenerty/cloudlab-iac"
+  github_repository_id = data.github_repository.cloudlab_iac.repo_id
+}
+
+locals {
+  devbox_image_family = "devbox"
+  # scripts/devbox-image's settings, so the image matches the template.
+  devbox_image_config = merge(module.workspace.image_build, {
+    project = local.project_id
+    zone    = local.zone
+    family  = local.devbox_image_family
+    keep    = 3
+    labels  = local.labels
+  })
+}
+
 module "workspace" {
   source = "./modules/gcp/workspace"
 
@@ -60,6 +84,12 @@ module "workspace" {
   teleport_proxy_addr = module.teleport.proxy_addr
   agent_identity      = module.agent_identity
   labels              = local.labels
+
+  # The newest devbox image (scripts/devbox-image), resolved at each `devbox
+  # up`: Docker, Teleport, Flox and every mapped repository's environment
+  # come preinstalled. Back to "ubuntu-os-cloud/ubuntu-2404-lts-arm64" (the
+  # boot script then installs it all) if the family is ever empty.
+  image = "projects/${local.project_id}/global/images/family/${local.devbox_image_family}"
 
   # Your git on the box: commits signed with your Mac's GitHub key (GLaDOS),
   # through the agent Rex forwards. Register it on GitHub as a signing key.

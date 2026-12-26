@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# The devbox image: stock Ubuntu plus everything the workspace's boot script
+# would otherwise install (Docker, Teleport and tbot, Flox, gh, zsh) and a Nix
+# store holding devbox-base and every mapped repository's Flox environment.
+#
+#   devbox-image build   build a new image into the family, keep the newest few
+#   devbox-image list    the family's images, newest first
+#
+# GitHub Actions runs `build` (.github/workflows/devbox-image.yml) on pushes to
+# main that change what goes in, weekly for Ubuntu's and the repositories'
+# updates, and on demand. It runs the same from a Mac with gcloud logged in.
+#
+# How: a throwaway VM from stock Ubuntu, with no service account, runs
+# devbox-image-build.sh as its startup script and powers off; its disk becomes
+# the image. Its environments come in as lock files only, fetched here from
+# each repository's default branch: public repositories anonymously, private
+# ones only where gh can read them (from your Mac, not from Actions).
+#
+# Settings: DEVBOX_IMAGE_CONFIG (JSON, the root's `devbox_image` output; set
+# as a repository variable for Actions), else `tofu output -json devbox_image`.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+ws=$root/modules/gcp/workspace
+
+cfg=${DEVBOX_IMAGE_CONFIG:-}
+[ -n "$cfg" ] || cfg=$(cd "$root" && tofu output -json devbox_image)
+c() { jq -r "$1" <<<"$cfg"; }
+project=$(c .project) zone=$(c .zone) family=$(c .family) keep=$(c .keep)
+region=${zone%-*}
+
+gc() { gcloud --project "$project" --quiet "$@"; }
+
+list() {
+  gc compute images list --no-standard-images --filter="family=$family" \
+    --sort-by=~creationTimestamp --format='table(name,creationTimestamp.date("%Y-%m-%d %H:%M"),diskSizeGb,status)'
+}
+
+# Each environment's .flox/{env.json,env/manifest.toml,env/manifest.lock}
+# into $1/NAME. NAME is OWNER--REPO, or devbox-base.
+fetch_envs() {
+  local out=$1 r d f ok skipped=()
+  install -d "$out/devbox-base/.flox/env"
+  cp "$ws/env/devbox-base/.flox/env.json" "$out/devbox-base/.flox/"
+  cp "$ws/env/devbox-base/.flox/env/manifest.toml" "$ws/env/devbox-base/.flox/env/manifest.lock" \
+    "$out/devbox-base/.flox/env/"
+  while read -r r; do
+    d=$out/${r/\//--}/.flox
+    install -d "$d/env"
+    ok=1
+    for f in env.json env/manifest.toml env/manifest.lock; do
+      if ! { gh api -H 'Accept: application/vnd.github.raw' "repos/$r/contents/.flox/$f" >"$d/$f" 2>/dev/null ||
+        curl -fsSL "https://raw.githubusercontent.com/$r/HEAD/.flox/$f" -o "$d/$f" 2>/dev/null; }; then
+        ok=
+        break
+      fi
+    done
+    if [ -z "$ok" ]; then
+      rm -rf "${d%/.flox}"
+      skipped+=("$r")
+    fi
+  done < <(c '.repos[]')
+  echo "devbox-image: environments: $(cd "$out" && ls | paste -sd' ' -)"
+  [ ${#skipped[@]} -eq 0 ] ||
+    echo "devbox-image: skipped (no Flox environment, or not readable here): ${skipped[*]}"
+}
+
+build() {
+  local ts image vm work sha status prev="" state i
+  ts=$(date -u +%Y%m%d%H%M%S)
+  image=devbox-image-$ts
+  vm=devbox-image-build-$ts
+  sha=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'; gc compute instances delete '$vm' --zone '$zone' >/dev/null 2>&1 || true" EXIT
+
+  fetch_envs "$work/envs"
+  tar -czf - -C "$work/envs" . | base64 | tr -d '\n' >"$work/envs.b64"
+
+  echo "devbox-image: building $image on $vm"
+  gc compute instances create "$vm" --zone "$zone" \
+    --machine-type "$(c .machine_type)" --subnet "$(c .subnetwork)" \
+    --image-project ubuntu-os-cloud --image-family "$(c .base_image_family)" \
+    --boot-disk-size "$(c .disk_size_gb)GB" --boot-disk-type hyperdisk-balanced \
+    --no-service-account --no-scopes \
+    --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
+    --labels "$(c '.labels | to_entries | map("\(.key)=\(.value)") | join(",")')" \
+    --metadata "enable-guest-attributes=TRUE,devbox-image=$image,devbox-source=$sha,teleport-version=$(c .teleport_version)" \
+    --metadata-from-file "startup-script=$ws/devbox-image-build.sh,devbox-packages=$ws/devbox-packages.sh,devbox-envs=$work/envs.b64" \
+    >/dev/null
+
+  # Up to 90 minutes: the guest attribute says how it went, then it powers off.
+  for i in $(seq 1 180); do
+    sleep 30
+    status=$(gc compute instances get-guest-attributes "$vm" --zone "$zone" \
+      --query-path devbox-image/status --format 'value(value)' 2>/dev/null || true)
+    [ "$status" = "$prev" ] || { echo "devbox-image: ${status:-starting}"; prev=$status; }
+    case $status in
+      done*) break ;;
+      failed*)
+        gc compute instances get-serial-port-output "$vm" --zone "$zone" 2>/dev/null | tail -60 >&2
+        echo "devbox-image: build failed: $status" >&2
+        exit 1 ;;
+    esac
+    [ "$i" -lt 180 ] || { echo "devbox-image: no result after 90 minutes" >&2; exit 1; }
+  done
+  for _ in $(seq 1 60); do
+    state=$(gc compute instances describe "$vm" --zone "$zone" --format 'value(status)')
+    [ "$state" = TERMINATED ] && break
+    sleep 5
+  done
+  [ "$state" = TERMINATED ] || { echo "devbox-image: $vm didn't power off" >&2; exit 1; }
+
+  gc compute images create "$image" --family "$family" \
+    --source-disk "$vm" --source-disk-zone "$zone" --storage-location "$region" \
+    --labels "$(c '.labels | to_entries | map("\(.key)=\(.value)") | join(",")')" \
+    --description "devbox image from cloudlab-iac $sha (scripts/devbox-image). $status" >/dev/null
+  echo "devbox-image: $image is the newest in family $family"
+
+  # The newest $keep stay, to go back to; older ones go.
+  gc compute images list --no-standard-images --filter="family=$family" \
+    --sort-by=~creationTimestamp --format='value(name)' | tail -n +"$((keep + 1))" |
+    while read -r old; do
+      gc compute images delete "$old" >/dev/null && echo "devbox-image: deleted $old"
+    done
+}
+
+case ${1:-} in
+  build) build ;;
+  list) list ;;
+  *) sed -n '6,7p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
+esac

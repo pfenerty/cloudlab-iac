@@ -106,6 +106,13 @@ trap 'rm -f "$results"' EXIT
     activating*) out FAIL "boot script still running (try devbox-check --wait)" ;;
     *) out FAIL "boot script: $state, $result (journalctl -u google-startup-scripts)" ;;
   esac
+  # The devbox image (scripts/devbox-image) should leave nothing to install.
+  image=$(jq -r '.image // empty' /etc/devbox/image.json 2>/dev/null || true)
+  if [ -s /run/devbox/boot-installs ]; then
+    out warn "boot installed $(paste -sd' ' /run/devbox/boot-installs) (image ${image:-none}: missing or older than the template; scripts/devbox-image build)"
+  elif [ -r /run/devbox/boot-installs ]; then
+    out ok "image ${image:-unknown}: boot installed no packages"
+  fi
   if systemctl is-active -q teleport; then out ok "Teleport node running"
   else out FAIL "Teleport node not running"; fi
 

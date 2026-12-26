@@ -1,0 +1,46 @@
+# Builds the devbox image (scripts/devbox-image): when what goes into it
+# changes on main, weekly for Ubuntu's and the mapped repositories' updates,
+# and on demand. Only this file on main may act as the builder in Google Cloud
+# (modules/gcp/image-builder), which can touch nothing but devbox-image-*
+# instances, disks and images. Settings: the DEVBOX_IMAGE_* repository
+# variables, set by cloudlab-iac's github.tf.
+name: devbox image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - modules/gcp/workspace/env/devbox-base/**
+      - modules/gcp/workspace/devbox-packages.sh
+      - modules/gcp/workspace/devbox-image-build.sh
+      - scripts/devbox-image
+      - .github/workflows/devbox-image.yml
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: devbox-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.DEVBOX_IMAGE_WIF_PROVIDER }}
+          service_account: ${{ vars.DEVBOX_IMAGE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Build
+        env:
+          DEVBOX_IMAGE_CONFIG: ${{ vars.DEVBOX_IMAGE_CONFIG }}
+        run: scripts/devbox-image build
