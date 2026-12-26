@@ -2,36 +2,45 @@
 
 title: |md
   # Flow: a devbox's life
-  The VM exists only while it's used. Boot brings up Teleport and the idle timer before anything slow,
-  so a failed later step still leaves a box you can reach and one that powers itself off. The data disk outlives every VM.
+  The VM exists only while it's used. It boots from the devbox image, which already holds every package and Flox environment,
+  so boot only configures (about 20 s) and installs nothing. The data disk outlives every VM.
 | {near: top-center}
 
 seq: "" {
   shape: sequence_diagram
 
   you: "you, on the Mac\nscripts/devbox" {class: actor}
+  gha: "GitHub Actions\ndevbox-image.yml" {class: actor}
   gce: "Compute Engine" {class: actor-gcp}
   vm: "devbox VM\nstartup.sh" {class: actor-gcp}
   tp: "Teleport" {class: actor-gcp}
 
-  up: "1  devbox up" {
+  image: "0  the image, ahead of time" {
     class: phase
-    you -> gce: "create VM from the latest template\n(spot c4a-standard-8, Ubuntu arm64)" {class: flow}
+    gha -> gce: "weekly, on main when devbox-base or the packages change:\nbuild VM (no service account) → image family devbox, newest 3 kept" {class: support}
+  }
+
+  up: "1  devbox up [--repo OWNER/REPO]" {
+    class: phase
+    you -> gce: "create VM from the latest template\n(spot c4a-standard-8, newest devbox image)" {class: flow}
     gce -> vm: "boot, attach data disk" {class: flow}
   }
 
   boot: "2  boot, in this order" {
     class: phase
     vm.n1: "mount data disk (format only if blank)\nusers: dev (2000), agent-NAME (20xx)\nagents firewall: metadata server blocked" {class: seqnote}
-    vm -> tp: "node joins (GCP join method), reverse tunnel · ~70 s" {class: flow}
+    vm.n0: "devbox-packages: nothing to install on the image" {class: seqnote}
+    vm -> tp: "node joins (GCP join method), reverse tunnel" {class: flow}
     vm.n2: "idle timer starts" {class: seqnote}
     vm -> tp: "each identity's tbot joins as bot devbox-agent-NAME" {class: flow}
-    vm.n3: "then the slow parts: Docker, Flox,\nClaude Code, Rex (once per data disk)" {class: seqnote}
+    vm.n3: "devbox-base (Claude Code, gh, kubectl ...) from the image's store;\nRex once per data disk" {class: seqnote}
+    you -> vm: "devbox check: auth and tools, per identity · ~70 s after up" {class: flow}
+    you -> vm: "--repo: devbox-repo over tsh ssh -A: your clone (forwarded agent),\nthe identity's (GitHub App), both Flox environments built" {class: support}
   }
 
   work: "3  work" {
     class: phase
-    you -> tp: "tsh ssh dev@devbox  ·  Rex  ·  Zed" {class: flow}
+    you -> tp: "tsh ssh dev@devbox  ·  Rex  ·  Zed  (zsh, devbox-base, your dotfiles)" {class: flow}
     tp -> vm: "over the node's tunnel (sessions recorded)" {class: flow}
     you -> vm: "devbox-agent -C ~/code/ocidex → Claude as agent-ci-debug" {class: support}
   }

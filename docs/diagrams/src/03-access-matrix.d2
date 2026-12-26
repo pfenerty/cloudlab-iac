@@ -2,7 +2,7 @@
 
 title: |md
   # What each agent identity may do
-  From agent_identities in main.tf and homelab's RBAC. Green is granted; anything not listed is refused.
+  From agent_identities in main.tf, homelab's RBAC and modules/gcp/image-builder. Green is granted; anything not listed is refused.
 | {near: top-center}
 
 classes: {
@@ -28,7 +28,7 @@ classes: {
 
 m: "" {
   style: {fill: transparent; stroke: transparent}
-  grid-rows: 4
+  grid-rows: 5
   grid-columns: 6
   grid-gap: 10
 
@@ -53,10 +53,17 @@ m: "" {
   r2c4: "pfenerty/planning" {class: grant}
   r2c5: "devbox-agent-homelab@\nreads the Claude secrets" {class: grant}
 
-  r3: "every identity\nis refused" {class: rowhead}
-  r3c1: "a repo no identity maps\n(devbox-agent -C refuses)" {class: deny}
-  r3c2: "Secrets, exec outside the sandbox,\nFlux suspend, pod-template edits,\nkube-system, CNPG instance pods" {class: deny}
-  r3c3: "merging: humans-merge needs\nyour code-owner approval" {class: deny}
-  r3c4: "every other repository\n(public ones: anonymous clone)" {class: deny}
-  r3c5: "the VM's own service account\n(metadata server blocked)" {class: deny}
+  r3: "image builder\nGitHub Actions, not an agent:\ndevbox-image.yml on main only" {class: rowhead}
+  r3c1: "none\n(reads public repos'\nFlox locks, anonymously)" {class: card}
+  r3c2: "none" {class: deny}
+  r3c3: "none" {class: deny}
+  r3c4: "public repositories only\n(its own checkout)" {class: grant}
+  r3c5: "devbox-image-builder@\ninstances, disks, images\nnamed devbox-image-* only" {class: grant}
+
+  r4: "every identity\nis refused" {class: rowhead}
+  r4c1: "a repo no identity maps\n(devbox-agent -C refuses)" {class: deny}
+  r4c2: "Secrets, exec outside the sandbox,\nFlux suspend, pod-template edits,\nkube-system, CNPG instance pods" {class: deny}
+  r4c3: "merging: humans-merge needs\nyour code-owner approval" {class: deny}
+  r4c4: "every other repository\n(public ones: anonymous clone)" {class: deny}
+  r4c5: "the VM's own service account\n(metadata server blocked)" {class: deny}
 }
