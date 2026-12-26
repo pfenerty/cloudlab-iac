@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # devbox-base (lab-is9): the tools every session gets, from the Flox
 # environment in /etc/devbox/env/devbox-base. Each user activates its own copy
 # (Flox writes logs and state into the environment), refreshed when the

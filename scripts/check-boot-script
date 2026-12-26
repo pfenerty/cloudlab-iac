@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Renders the dev workspace's boot script (modules/gcp/workspace,
+# startup.sh.tftpl) with the sample inputs in its tests/boot-script.tfvars,
+# then checks it with bash -n and shellcheck. Needs no cloud account:
+# tofu console evaluates local.startup_script, which depends only on the
+# module's variables. Run by CI (.github/workflows/checks.yml).
+#
+# Usage: scripts/check-boot-script [OUT]   (OUT: keep the render there)
+set -euo pipefail
+
+module="$(cd "$(dirname "$0")/../modules/gcp/workspace" && pwd)"
+out="${1:-$(mktemp)}"
+raw="$(mktemp)"
+trap 'rm -f "$raw"; [ -n "${1:-}" ] || rm -f "$out"' EXIT
+
+cd "$module"
+[ -d .terraform ] || tofu init -backend=false -input=false >/dev/null
+echo 'local.startup_script' | tofu console -var-file=tests/boot-script.tfvars >"$raw"
+
+# tofu console prints a multi-line string as a heredoc: <<EOT ... EOT.
+if [ "$(head -n1 "$raw")" != '<<EOT' ] || [ "$(tail -n1 "$raw")" != 'EOT' ]; then
+  echo "check-boot-script: unexpected tofu console output:" >&2
+  head -n 40 "$raw" >&2
+  exit 1
+fi
+sed '1d;$d' "$raw" >"$out"
+
+bash -n "$out"
+shellcheck --shell=bash --severity=warning "$out"
+echo "Boot script renders, parses, and passes shellcheck ($(wc -l <"$out" | tr -d ' ') lines)."

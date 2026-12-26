@@ -758,8 +758,8 @@ No providers.
 
 | Name | Source | Version |
 |------|--------|---------|
-| bootstrap | ./modules/bootstrap | n/a |
-| cluster | ./modules/cluster | n/a |
+| bootstrap | ../bootstrap | n/a |
+| cluster | ../cluster | n/a |
 
 ## Resources
 

@@ -17,6 +17,9 @@ sort:
 
 settings:
   anchor: false
+  # Provider versions from the constraints, not from whatever
+  # .terraform.lock.hcl `tofu init` last left in the module directory.
+  lockfile: false
   default: true
   description: true
   required: true

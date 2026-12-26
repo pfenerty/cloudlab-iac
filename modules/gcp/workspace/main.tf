@@ -31,8 +31,8 @@ locals {
       group_docs      = var.agent_kubernetes_groups
       app_slug        = try(var.agent_github.app_slug, "")
       github          = var.agent_github == null ? {} : var.agent_identities[name].github
-      reviewer        = coalesce(try(var.agent_github.reviewer, null), "")
-      service_account = coalesce(var.agent_identity.identities[name].service_account_email, "")
+      reviewer        = try(coalesce(var.agent_github.reviewer), "")
+      service_account = try(coalesce(var.agent_identity.identities[name].service_account_email), "")
     })
   }
 
@@ -43,6 +43,79 @@ locals {
   iap_range = "35.235.240.0/20"
 }
 
+# The boot script, rendered from the module's inputs alone (no resource
+# attributes), so CI can render it with sample values and shellcheck it:
+# scripts/check-boot-script.
+locals {
+  startup_script = templatefile("${path.module}/startup.sh.tftpl", {
+    teleport_version = var.teleport_version
+    idle_minutes     = var.idle_minutes
+    max_uptime_hours = var.max_uptime_hours
+    teleport_config = templatefile("${path.module}/teleport.yaml.tftpl", {
+      node_name  = var.name
+      proxy_addr = var.teleport_proxy_addr
+      token_name = local.join_token_name
+    })
+    project_id                = var.project_id
+    devbox_agent              = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+    default_agent             = var.agent_default_identity
+    devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
+    devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
+    devbox_check              = trimsuffix(file("${path.module}/devbox-check.sh"), "\n")
+    devbox_base_env_json      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env.json"), "\n")
+    devbox_base_manifest      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.toml"), "\n")
+    devbox_base_lock          = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.lock"), "\n")
+    devbox_base_profile       = trimsuffix(file("${path.module}/devbox-base-profile.sh"), "\n")
+    devbox_packages           = file("${path.module}/devbox-packages.sh")
+    devbox_repo               = trimsuffix(file("${path.module}/devbox-repo.sh"), "\n")
+    devbox_dotfiles           = trimsuffix(file("${path.module}/devbox-dotfiles.sh"), "\n")
+    dev_dotfiles              = try(coalesce(var.dev_dotfiles), "")
+    dev_shell                 = var.dev_shell
+    agent_shell               = var.agent_shell
+    agent_shell_files         = var.agent_shell_files
+    checkouts                 = local.checkouts
+    claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
+    github_reviewer           = try(coalesce(var.agent_github.reviewer), "")
+    dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
+    claude_auth               = var.agent_claude_auth
+    anthropic_api_key_secret  = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
+    claude_oauth_token_secret = coalesce(var.agent_identity.claude_oauth_token_secret, "-")
+    dev_git                   = var.dev_git
+    github_app_slug           = try(var.agent_github.app_slug, "")
+    github_sts_url            = try(var.agent_github.sts_url, "")
+    github_default_owner      = try(var.agent_github.default_owner, "")
+    # Each agent identity's user, its credentials' paths, and its tbot.
+    agents = [
+      for name, a in local.agents : merge(a, {
+        name              = name
+        credential_config = var.agent_identity.identities[name].credential_config
+        # What the identity can reach, for its Claude (the SessionStart hook)
+        # and for it to re-read: /etc/devbox/agent-access/<name>.md.
+        access_md = local.agent_access_md[name]
+        access_hook = jsonencode({
+          hookSpecificOutput = {
+            hookEventName     = "SessionStart"
+            additionalContext = local.agent_access_md[name]
+          }
+        })
+        tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
+          identity          = name
+          user              = a.user
+          proxy_addr        = var.teleport_proxy_addr
+          token_name        = a.token_name
+          workload_identity = a.bot_name
+          jwt_audience      = var.agent_identity.jwt_audience
+          jwt_dir           = dirname(a.jwt_path)
+          github_audience   = try(var.agent_github.sts_audience, "")
+          github_dir        = "${a.run_dir}/github"
+          kube_clusters     = keys(a.kubernetes)
+          kube_dir          = a.kube_dir
+        })
+      })
+    ]
+  })
+}
+
 resource "google_compute_network" "this" {
   project                 = var.project_id
   name                    = var.name
@@ -50,6 +123,7 @@ resource "google_compute_network" "this" {
 }
 
 resource "google_compute_subnetwork" "this" {
+  # checkov:skip=CKV_GCP_26:One VM; flow logs are billed, and Teleport's audit log records sessions
   project                  = var.project_id
   name                     = var.name
   region                   = var.region
@@ -76,6 +150,7 @@ resource "google_compute_firewall" "iap_ssh" {
 }
 
 resource "google_compute_instance_template" "this" {
+  # checkov:skip=CKV_GCP_40:Egress only (no NAT gateway); the only ingress rule admits IAP
   project      = var.project_id
   name_prefix  = "${var.name}-"
   machine_type = var.machine_type
@@ -134,73 +209,7 @@ resource "google_compute_instance_template" "this" {
   metadata = {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
-    startup-script = templatefile("${path.module}/startup.sh.tftpl", {
-      teleport_version = var.teleport_version
-      idle_minutes     = var.idle_minutes
-      max_uptime_hours = var.max_uptime_hours
-      teleport_config = templatefile("${path.module}/teleport.yaml.tftpl", {
-        node_name  = var.name
-        proxy_addr = var.teleport_proxy_addr
-        token_name = local.join_token_name
-      })
-      project_id                = var.project_id
-      devbox_agent              = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
-      default_agent             = var.agent_default_identity
-      devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
-      devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
-      devbox_check              = trimsuffix(file("${path.module}/devbox-check.sh"), "\n")
-      devbox_base_env_json      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env.json"), "\n")
-      devbox_base_manifest      = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.toml"), "\n")
-      devbox_base_lock          = trimsuffix(file("${path.module}/env/devbox-base/.flox/env/manifest.lock"), "\n")
-      devbox_base_profile       = trimsuffix(file("${path.module}/devbox-base-profile.sh"), "\n")
-      devbox_packages           = file("${path.module}/devbox-packages.sh")
-      devbox_repo               = trimsuffix(file("${path.module}/devbox-repo.sh"), "\n")
-      devbox_dotfiles           = trimsuffix(file("${path.module}/devbox-dotfiles.sh"), "\n")
-      dev_dotfiles              = coalesce(var.dev_dotfiles, "")
-      dev_shell                 = var.dev_shell
-      agent_shell               = var.agent_shell
-      agent_shell_files         = var.agent_shell_files
-      checkouts                 = local.checkouts
-      claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
-      github_reviewer           = coalesce(try(var.agent_github.reviewer, null), "")
-      dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
-      claude_auth               = var.agent_claude_auth
-      anthropic_api_key_secret  = coalesce(var.agent_identity.anthropic_api_key_secret, "-")
-      claude_oauth_token_secret = coalesce(var.agent_identity.claude_oauth_token_secret, "-")
-      dev_git                   = var.dev_git
-      github_app_slug           = try(var.agent_github.app_slug, "")
-      github_sts_url            = try(var.agent_github.sts_url, "")
-      github_default_owner      = try(var.agent_github.default_owner, "")
-      # Each agent identity's user, its credentials' paths, and its tbot.
-      agents = [
-        for name, a in local.agents : merge(a, {
-          name              = name
-          credential_config = var.agent_identity.identities[name].credential_config
-          # What the identity can reach, for its Claude (the SessionStart hook)
-          # and for it to re-read: /etc/devbox/agent-access/<name>.md.
-          access_md = local.agent_access_md[name]
-          access_hook = jsonencode({
-            hookSpecificOutput = {
-              hookEventName     = "SessionStart"
-              additionalContext = local.agent_access_md[name]
-            }
-          })
-          tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
-            identity          = name
-            user              = a.user
-            proxy_addr        = var.teleport_proxy_addr
-            token_name        = a.token_name
-            workload_identity = a.bot_name
-            jwt_audience      = var.agent_identity.jwt_audience
-            jwt_dir           = dirname(a.jwt_path)
-            github_audience   = try(var.agent_github.sts_audience, "")
-            github_dir        = "${a.run_dir}/github"
-            kube_clusters     = keys(a.kubernetes)
-            kube_dir          = a.kube_dir
-          })
-        })
-      ]
-    })
+    startup-script         = local.startup_script
   }
 
   # A new template replaces the old one; the next VM scripts/devbox creates

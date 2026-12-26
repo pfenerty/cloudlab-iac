@@ -31,6 +31,7 @@ resource "google_compute_network" "this" {
 }
 
 resource "google_compute_subnetwork" "this" {
+  # checkov:skip=CKV_GCP_26:One VM; flow logs are billed, and Teleport's audit log records who connected
   project       = var.project_id
   name          = var.name
   region        = var.region
@@ -88,6 +89,8 @@ resource "google_compute_address" "this" {
 }
 
 resource "google_compute_instance" "this" {
+  # checkov:skip=CKV_GCP_38:CSEK means supplying the key on every start; Google-managed encryption at rest instead
+  # checkov:skip=CKV_GCP_40:Teleport is the front door: clients reach its proxy on the static public address
   project      = var.project_id
   name         = var.name
   zone         = local.zone
