@@ -1,7 +1,8 @@
 # The quality gates (AGENTS.md, CONTRIBUTING.md) on every pull request:
 # formatting, validation of every module, example and root, tflint, checkov,
-# the generated module docs, and shellcheck on the scripts and on the boot
-# script rendered with sample values (scripts/check-boot-script). The
+# the generated module docs, shellcheck on the scripts and on the boot
+# script rendered with sample values (scripts/check-boot-script), and the
+# devbox tool's tests and config contract (scripts/check-devbox-config). The
 # humans-merge ruleset (github.tf) requires the `checks` job on main.
 #
 # Read-only and secret-free: it runs on agents' PRs, and nothing here may
@@ -104,3 +105,21 @@ jobs:
 
       - name: shellcheck (rendered boot script)
         run: scripts/check-boot-script
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: devbox tool (gofmt, vet, tests)
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt: $unformatted"
+            exit 1
+          fi
+          go vet ./...
+          go test ./...
+
+      - name: devbox-config render matches the tool's schema
+        run: scripts/check-devbox-config

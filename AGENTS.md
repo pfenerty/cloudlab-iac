@@ -40,7 +40,9 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/gcp/teleport` | The same on Google Cloud. `modules/gcp/` holds the GCP side of the migration |
 | `modules/gcp/workspace` | The cloud dev workspace (template, data disk, Teleport GCP join) |
 | `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
-| `scripts/devbox` | Mac side of the workspace: up (`--repo`), repo, down, status, ssh, check, snapshot, tailnet |
+| `cmd/devbox`, `internal/` | The devbox tool (Go, ADR 0001): the workspace's Mac side today (up, repo, down, status, ssh, admin, check, snapshot, tailnet, config), its on-box helpers next. `internal/config` is the devbox-config contract's schema |
+| `scripts/devbox` | Shim: builds `cmd/devbox` from the checkout and runs it |
+| `scripts/check-devbox-config` | Renders the workspace's devbox-config with sample inputs and validates it strictly against `internal/config` (CI) |
 | `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
 | `scripts/check-boot-script` | Renders the boot script with sample inputs and shellchecks it (CI) |
 | `scripts/update-pins` | Bumps the pinned Flox, Teleport apt key and Rex downloads and their checksums |
@@ -63,7 +65,14 @@ tofu init -backend=false && tofu validate   # in each module, example and root
 pre-commit run --all-files   # tflint, terraform-docs, checkov (see CONTRIBUTING.md)
 shellcheck --severity=warning scripts/* modules/gcp/workspace/*.sh   # not dockerd-rootless.sh (vendored)
 scripts/check-boot-script    # renders startup.sh.tftpl with sample inputs, then shellcheck
+go vet ./... && go test ./...  # the devbox tool; gofmt -l cmd internal prints nothing
+scripts/check-devbox-config  # renders devbox-config, validates it against the Go schema
 ```
+
+The devbox-config document (`modules/gcp/workspace/config.tf`) and its schema
+(`internal/config`) change together. `scripts/check-devbox-config --update`
+refreshes the Go tests' copy of the render. A field that isn't additive bumps
+the document's `version`.
 
 Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs v0.20.0
 (newer versions change the table style), never edited by hand. A checkov

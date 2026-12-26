@@ -1,0 +1,188 @@
+{
+  "agent_default": "main",
+  "agent_kubernetes_groups": {
+    "teleport:devagent": "read-only access to the homelab cluster"
+  },
+  "agent_shell": "/usr/bin/zsh",
+  "agent_shell_files": [
+    ".zshrc"
+  ],
+  "agents": {
+    "docs": {
+      "bot_name": "devbox-agent-docs",
+      "credential_config": {
+        "type": "external_account"
+      },
+      "github": {},
+      "github_policies": {},
+      "home": "/home/agent-docs",
+      "jwt_path": "/run/devbox-agent-docs/google/jwt",
+      "kubeconfig": "/run/devbox-agent-docs/kube/kubeconfig.yaml",
+      "kubernetes": {
+        "homelab": [
+          "teleport:devagent"
+        ]
+      },
+      "repos": [],
+      "run_dir": "/run/devbox-agent-docs",
+      "service_account": null,
+      "spiffe_path": "/devbox/agent/docs",
+      "token_name": "devbox-agent-docs-gcp",
+      "uid": 2002,
+      "user": "agent-docs"
+    },
+    "main": {
+      "bot_name": "devbox-agent-main",
+      "credential_config": {
+        "type": "external_account"
+      },
+      "github": {
+        "example": {
+          "permissions": {
+            "contents": "write",
+            "pull_requests": "write"
+          },
+          "read": [
+            "planning"
+          ],
+          "repositories": [
+            "app"
+          ]
+        }
+      },
+      "github_policies": {
+        "example/app": "main",
+        "example/planning": "main-read"
+      },
+      "home": "/home/agent-main",
+      "jwt_path": "/run/devbox-agent-main/google/jwt",
+      "kubeconfig": "/run/devbox-agent-main/kube/kubeconfig.yaml",
+      "kubernetes": {
+        "homelab": [
+          "teleport:devagent"
+        ]
+      },
+      "repos": [
+        "example/app"
+      ],
+      "run_dir": "/run/devbox-agent-main",
+      "service_account": "agent-main@example-project.iam.gserviceaccount.com",
+      "spiffe_path": "/devbox/agent/main",
+      "token_name": "devbox-agent-main-gcp",
+      "uid": 2001,
+      "user": "agent-main"
+    }
+  },
+  "checkouts": {
+    "example/app": "code/app",
+    "example/planning": "code/common"
+  },
+  "claude": {
+    "anthropic_api_key_secret": null,
+    "auth": "subscription",
+    "claude_oauth_token_secret": "projects/example-project/secrets/claude-oauth-token",
+    "managed_settings": {
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "command": "/usr/local/lib/devbox/claude-session-context",
+                "type": "command"
+              }
+            ]
+          }
+        ]
+      },
+      "sandbox": {
+        "allowNestedUserNamespaces": false,
+        "allowUnsandboxedCommands": false,
+        "enableWeakerNestedSandbox": false,
+        "enabled": true,
+        "excludedCommands": [
+          "docker"
+        ],
+        "failIfUnavailable": true,
+        "filesystem": {
+          "allowWrite": [
+            "~/.cache",
+            "~/.npm",
+            "~/go",
+            "~/.cargo"
+          ],
+          "disabled": false
+        },
+        "network": {
+          "allowAllUnixSockets": false,
+          "allowedDomains": [
+            "github.com",
+            "*.github.com",
+            "*.githubusercontent.com",
+            "ghcr.io",
+            "*.googleapis.com",
+            "accounts.google.com",
+            "cache.nixos.org",
+            "*.flox.dev",
+            "registry.npmjs.org",
+            "registry.yarnpkg.com",
+            "proxy.golang.org",
+            "sum.golang.org",
+            "pypi.org",
+            "files.pythonhosted.org",
+            "crates.io",
+            "*.crates.io",
+            "teleport.example.com",
+            "sts.example.com"
+          ]
+        }
+      }
+    },
+    "sandbox_write": [
+      "~/.cache",
+      "~/.npm",
+      "~/go",
+      "~/.cargo"
+    ]
+  },
+  "data_disk": "devbox-data",
+  "dev": {
+    "dotfiles": "example/dotfiles",
+    "git": {
+      "email": "dev@example.com",
+      "name": "Example Dev",
+      "signing_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample"
+    },
+    "identity": {
+      "bot_name": "devbox-dev",
+      "credential_config": {
+        "type": "external_account"
+      },
+      "jwt_path": "/run/devbox-dev/creds/jwt_svid",
+      "service_account": "devbox-dev@example-project.iam.gserviceaccount.com",
+      "spiffe_path": "/devbox/dev",
+      "token_name": "devbox-dev-gcp"
+    },
+    "shell": "/usr/bin/zsh"
+  },
+  "github": {
+    "app_slug": "example-agents",
+    "default_owner": "example",
+    "reviewer": "example-reviewer",
+    "sts_audience": "sts.example.com",
+    "sts_url": "https://sts.example.com"
+  },
+  "idle": {
+    "max_uptime_hours": 12,
+    "minutes": 30
+  },
+  "jwt_audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/agents/providers/teleport",
+  "name": "devbox",
+  "project": "example-project",
+  "teleport": {
+    "node_token_name": "devbox-gcp",
+    "proxy_addr": "teleport.example.com:443",
+    "version": "18.11.15"
+  },
+  "version": 1,
+  "zone": "us-central1-a"
+}

@@ -1,0 +1,57 @@
+# Release builds of the devbox tool (cmd/devbox): push a tag devbox-vX.Y.Z on
+# a commit that's on main, and this attaches static binaries for macOS and
+# Linux, arm64 and amd64, with their SHA-256 sums, to a GitHub release. A tag
+# on a commit that isn't on main (merged through the humans-merge ruleset)
+# fails before anything is built.
+name: devbox release
+
+on:
+  push:
+    tags: ["devbox-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build
+        run: |
+          version="${GITHUB_REF_NAME#devbox-}"
+          mkdir dist
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            os="${target%/*}" arch="${target#*/}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X main.version=$version" \
+              -o "dist/devbox-$os-$arch" ./cmd/devbox
+          done
+          (cd dist && sha256sum devbox-* >SHA256SUMS)
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "devbox ${GITHUB_REF_NAME#devbox-}" \
+            --notes "The devbox tool (cmd/devbox) at ${GITHUB_SHA}. Check a download against SHA256SUMS."
