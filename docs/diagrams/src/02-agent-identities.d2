@@ -41,7 +41,7 @@ vm: "devbox VM" {
       }
     }
 
-    user: "agent-NAME\nuid 20xx · group agents\nno sudo, rootless Docker" {
+    user: "agent-NAME\nuid 20xx · group agents\nno sudo, rootless Docker\ntools: devbox-base + the repo's Flox env" {
       class: node
       icon: ../icons/claude.svg
     }
@@ -54,11 +54,13 @@ vm: "devbox VM" {
     class: inner
     nometa: "metadata server\nrefused for group agents" {class: deny}
     noother: "other identities' files\nand dev's ssh-agent, gh, gcloud" {class: deny}
+    nodot: "dev's git config, hooks, atuin account:\nonly your shell's look is copied in" {class: deny}
   }
 
   meta -> id.tbot: "GCP identity token" {class: support}
   id.user -> walls.nometa: "" {class: blocked}
   id.user -> walls.noother: "" {class: blocked}
+  id.user -> walls.nodot: "" {class: blocked}
 }
 
 teleport: "TELEPORT" {

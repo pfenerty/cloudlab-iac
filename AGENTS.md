@@ -40,7 +40,7 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/gcp/teleport` | The same on Google Cloud. `modules/gcp/` holds the GCP side of the migration |
 | `modules/gcp/workspace` | The cloud dev workspace (template, data disk, Teleport GCP join) |
 | `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
-| `scripts/devbox` | Mac side of the workspace: up, down, status, ssh, snapshot |
+| `scripts/devbox` | Mac side of the workspace: up (`--repo`), repo, down, status, ssh, check, snapshot, tailnet |
 | `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |

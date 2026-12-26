@@ -8,11 +8,11 @@ They're written in [D2](https://d2lang.com) and rendered to SVG in `out/`.
 |---|---|---|
 | [01 Overview](out/01-overview.svg) | architecture | What runs where, and why nothing accepts inbound traffic but Teleport |
 | [02 Agent identities](out/02-agent-identities.svg) | credential chain | How one VM yields separate, isolated agent identities |
-| [03 Access matrix](out/03-access-matrix.svg) | table | What each identity may do in Kubernetes, GitHub and Google Cloud |
+| [03 Access matrix](out/03-access-matrix.svg) | table | What each identity (and the image builder) may do in Kubernetes, GitHub and Google Cloud |
 | [10 GitHub token](out/10-flow-github-token.svg) | sequence | How an agent pushes without a key on the VM (Octo STS) |
 | [11 Kubernetes](out/11-flow-kubernetes.svg) | sequence | How kubectl reaches homelab, and where it's refused |
 | [12 Google Cloud](out/12-flow-google.svg) | sequence | Workload identity federation from a Teleport JWT-SVID |
-| [13 Devbox lifecycle](out/13-flow-devbox-lifecycle.svg) | sequence | `devbox up`, boot order, idle power-off |
+| [13 Devbox lifecycle](out/13-flow-devbox-lifecycle.svg) | sequence | The image build, `devbox up --repo`, boot order, idle power-off |
 | [14 Agent changes](out/14-flow-agent-change.svg) | sequence | PR, CI, human merge, Flux apply |
 
 ![Overview](out/01-overview.svg)
