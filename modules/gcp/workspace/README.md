@@ -88,6 +88,32 @@ and images named `devbox-image-*`. The build VM has no service account.
 Actions reads only public repositories' locks; a build from the Mac also
 reads the private ones gh can.
 
+## Idle cost
+
+What the lab costs a month with the devbox off (it powers itself off when
+idle and stays stopped until the next `devbox up`). us-central1 list prices
+from Google's billing catalog, 2026-12-26. Hyperdisk Balanced: $0.08/GiB-mo
+capacity, and each disk's first 3,000 IOPS and 140 MiB/s are free, with more
+at $0.005 per IOPS and $0.04 per MiB/s a month.
+
+| Item | Before (2026-12-25) | After |
+|---|---|---|
+| Data disk, 200 GiB capacity | $16.00 | $16.00 |
+| Data disk, provisioned 4,200 IOPS / 440 MiB/s (free: 3,000 / 140) | $18.00 | $0 (`disk_iops`, `disk_throughput`) |
+| Stopped devbox's boot disk, 30 GiB (3,180 IOPS / 185 MiB/s before) | $5.10 | $2.40 |
+| Data disk snapshots (daily, 7 kept: about 10 GiB, incremental) | $0.50 | $0.50 |
+| Devbox images (3 kept, about 6 GiB each) | none | $0.90 |
+| Teleport VM: e2-small, 20 GiB pd-balanced, its static IP | $17.85 | $17.85 |
+| Octo STS (Cloud Run, scales to zero), KMS key, logging | under $0.25 | under $0.25 |
+| **Total** | **about $57** | **about $38** |
+
+Running, the devbox adds its spot c4a-standard-8 by the hour. The data disk
+holds about 36 GiB, most of it Go module and build caches (`~/go`,
+`~/.cache`) for you and ci-debug. Shrinking it to 100 GiB would save $8 a
+month more, but Google can't shrink a disk in place: it takes a new disk and
+a copy (`prevent_destroy` guards this one). The Teleport VM is already the
+smallest that holds Teleport (e2-micro's 1 GiB isn't enough).
+
 ## Boot
 
 Every VM runs [`startup.sh.tftpl`](startup.sh.tftpl) on boot. It formats the
