@@ -7,7 +7,9 @@ persistent data disk for everything worth keeping.
 ## How it's used
 
 ```sh
-scripts/devbox up        # create the VM (about 70 s until Teleport sessions work)
+scripts/devbox up        # create the VM (about 70 s, devbox check included)
+scripts/devbox up --repo pfenerty/ocidex   # ...then get that repo ready (below)
+scripts/devbox repo pfenerty/ocidex        # the same on a running box
 scripts/devbox ssh       # tsh ssh dev@devbox
 scripts/devbox down      # delete it now; the data disk stays
 scripts/devbox status
@@ -32,6 +34,19 @@ A spot preemption does the same. To hold it up through a long unattended job,
 | An instance template: `c4a-standard-8` (8 Axion Arm vCPUs, 32 GB), Spot, Ubuntu 24.04 arm64, Shielded VM, OS Login | What `devbox up` creates the VM from. The VM itself is not in Terraform state |
 | A 200 GB Hyperdisk Balanced data disk, daily snapshots kept 7 days | `/home`, Docker's data root, the Teleport node identity. `prevent_destroy` |
 | A service account | The identity the Teleport GCP join token admits. Logging and monitoring only |
+
+## Getting a repository ready
+
+`devbox repo OWNER/REPO` (or `devbox up --repo`) runs `devbox-repo` on the box
+over `tsh ssh -A`. For any repository the workspace maps
+(`/etc/devbox/checkouts`: `checkouts`, plus each identity's repos) it clones
+yours at its mapped path, along with what its Flox environment includes by
+path (`../common`), through your forwarded agent, so private repositories
+work. It then builds the environment, and, if an identity has the
+repository among its repos, gives that identity its own clone and
+environment through `devbox-agent -C` and the GitHub App. Existing clones are
+left alone. An unmapped repository is refused. Cloning happens after boot,
+not during it: the box holds no GitHub credential of yours.
 
 ## What persists
 

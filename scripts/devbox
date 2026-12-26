@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # The Mac side of the cloud dev workspace (modules/gcp/workspace).
 #
-#   devbox up        create the VM from the latest template (or keep a running one)
+#   devbox up [--repo OWNER/REPO]
+#                    create the VM from the latest template (or keep a running one);
+#                    with --repo, then get that repository ready (devbox repo)
+#   devbox repo OWNER/REPO
+#                    clone a mapped repository for you and its agent identity, and
+#                    build their Flox environments (devbox-repo on the VM)
 #   devbox down      delete the VM; the data disk stays
 #   devbox status    the VM, its data disk and its Teleport node
 #   devbox ssh [..]  tsh ssh dev@devbox, passing any extra arguments
@@ -53,7 +58,13 @@ node_online() {
 }
 
 up() {
-  local s
+  local s repo=""
+  case "${1:-}" in
+    --repo) repo=${2:?usage: devbox up --repo OWNER/REPO} ;;
+    --repo=*) repo=${1#--repo=} ;;
+    "") ;;
+    *) echo "usage: devbox up [--repo OWNER/REPO]" >&2; exit 2 ;;
+  esac
   s="$(state)"
   case "$s" in
     RUNNING)
@@ -88,6 +99,7 @@ up() {
       echo " ready."
       echo "Checking auth and tools once the boot script finishes (devbox check)..."
       if check --wait; then
+        [ -z "$repo" ] || repo "$repo" || return 1
         echo "Connect: devbox ssh   (or tsh ssh $LOGIN@$NAME)"
         return 0
       fi
@@ -134,6 +146,14 @@ check() {
   tsh ssh "$LOGIN@$NAME" sudo /usr/local/sbin/devbox-check "$@"
 }
 
+# devbox-repo on the VM (modules/gcp/workspace/devbox-repo.sh), as dev, with
+# your SSH agent forwarded for your clones; the agent's come from the App.
+repo() {
+  [[ ${1:-} =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] ||
+    { echo "usage: devbox repo OWNER/REPO" >&2; exit 2; }
+  tsh ssh -A "$LOGIN@$NAME" devbox-repo "$1"
+}
+
 tailnet() {
   tsh ssh "$LOGIN@$NAME" \
     'XDG_RUNTIME_DIR=/run/user/$(id -u) ~/.local/bin/rex server status 2>&1 | grep -iE "tailscale|authenticate|ts\.net"'
@@ -142,15 +162,16 @@ tailnet() {
 cmd="${1:-status}"
 shift || true
 case "$cmd" in
-  up | down | status | ssh | check | snapshot | tailnet) preflight "$cmd" ;;
+  up | down | status | ssh | check | snapshot | tailnet | repo) preflight "$cmd" ;;
 esac
 case "$cmd" in
-  up) up ;;
+  up) up "$@" ;;
+  repo) repo "$@" ;;
   down) down ;;
   status) status ;;
   ssh) exec tsh ssh "$@" "$LOGIN@$NAME" ;;
   snapshot) snapshot ;;
   check) check "$@" ;;
   tailnet) tailnet ;;
-  *) sed -n '2,12p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac
