@@ -273,6 +273,9 @@ resource "google_compute_instance_template" "this" {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
     startup-script         = local.startup_script
+    # The devbox tool's config (config.tf); the boot script doesn't read it
+    # yet (lab-9v1.4).
+    devbox-config = local.devbox_config
   }
 
   # A new template replaces the old one; the next VM scripts/devbox creates

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Renders the dev workspace's devbox-config document (modules/gcp/workspace,
+# config.tf) with the sample inputs in its tests/boot-script.tfvars, and
+# checks it strictly against the devbox tool's schema (internal/config): a
+# field Terraform writes that the schema lacks, or a value it refuses, fails.
+# Then compares it with the Go tests' copy (internal/config/testdata/
+# sample.json), which --update rewrites. Needs no cloud account. Run by CI
+# (.github/workflows/checks.yml).
+#
+# Usage: scripts/check-devbox-config [--update]
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+module="$root/modules/gcp/workspace"
+sample="$root/internal/config/testdata/sample.json"
+rendered="$(mktemp)"
+trap 'rm -f "$rendered"' EXIT
+
+cd "$module"
+[ -d .terraform ] || tofu init -backend=false -input=false >/dev/null
+# base64 so tofu console's string quoting can't change a character.
+echo 'base64encode(local.devbox_config)' | tofu console -var-file=tests/boot-script.tfvars |
+  tr -d '"\n' | base64 -d | jq -S . >"$rendered"
+
+go -C "$root" run ./cmd/devbox config validate --strict - <"$rendered"
+
+if [ "${1:-}" = --update ]; then
+  cp "$rendered" "$sample"
+  echo "Updated $sample."
+elif ! diff -u "$sample" "$rendered"; then
+  echo "check-devbox-config: $sample is stale: run scripts/check-devbox-config --update" >&2
+  exit 1
+fi

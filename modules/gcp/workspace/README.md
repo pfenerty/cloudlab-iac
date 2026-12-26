@@ -18,6 +18,16 @@ scripts/devbox tailnet   # the Rex server's tailnet status, or its sign-in link
 ```
 
 Run these inside the repo's Flox env (`flox activate`), which provides `tsh`.
+`scripts/devbox` builds and runs the Go devbox tool (`cmd/devbox`, ADR 0001)
+from the checkout, so it needs Go; a release binary (`devbox-v*` tags) on
+PATH works the same without it. It talks to Compute Engine as your gcloud
+login, and to the box through tsh.
+
+`devbox config show` prints the template's `devbox-config`: the one JSON
+document ([`config.tf`](config.tf)) that tells the devbox tool everything about
+this deployment, in the template's metadata. Its schema is the tool's
+(`internal/config`); `scripts/check-devbox-config` keeps them in step. The VM
+doesn't read it yet: the on-box helpers move to it in lab-9v1.4.
 
 The VM powers itself off after `idle_minutes` (default 30) of idleness, and
 the next `devbox up` replaces it with a fresh VM from the current template.
