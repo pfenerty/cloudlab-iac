@@ -459,6 +459,38 @@ on a new VM). A new API key reaches Claude Code within 5 minutes.
 After changing the Teleport half, apply the Teleport root
 ([`teleport/`](../../../teleport)) after the main one.
 
+#### The sandbox
+
+Claude Code runs its Bash tool in its Linux sandbox (bubblewrap), for every
+user on the box, dev included: Claude Code's managed settings
+(`/etc/claude-code/managed-settings.json`, from the module's
+`claude_managed_settings`) require it, and nothing in a user's or a
+repository's settings can turn it off. It's an interim layer on top of the
+Linux users, until scratch VMs are the boundary (lab-93j). It's not a
+security boundary in its own right.
+
+- **Writes:** only in the session's working directory (an agent's clone),
+  `$TMPDIR`, and `~/.cache`, `~/.npm`, `~/go`, `~/.cargo`. Elsewhere, a
+  write fails with `Read-only file system`.
+- **Network:** through Claude Code's proxy only. The hosts in
+  `claude_sandbox_domains` (GitHub, Google APIs, Nix and Flox caches, the
+  language registries), plus the Teleport proxy and Octo STS, need no
+  prompt. Any other host asks in the session.
+- **No way around it:** Claude Code won't start without the sandbox
+  (`failIfUnavailable`), and won't retry a command outside it
+  (`allowUnsandboxedCommands: false`).
+- **Unix sockets are refused,** so is your forwarded SSH agent: dev's Claude
+  can't push over SSH. Push from your own shell. A test that needs Docker's
+  socket (testcontainers) fails inside it too.
+- **`docker` runs outside it.** That's the user's own rootless daemon,
+  which can do nothing the user can't.
+
+`devbox check` reports whether the managed settings require the sandbox, and
+whether bubblewrap starts for each agent user. Ubuntu lets a program create
+user namespaces only if an AppArmor profile allows it, so the boot script
+installs one for bubblewrap (`/etc/apparmor.d/devbox-bwrap`). rootlesskit
+already has one.
+
 ### GitHub for agents
 
 Teleport's GitHub integration needs GitHub Enterprise Cloud, so agents get

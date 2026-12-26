@@ -317,3 +317,17 @@ variable "agent_github" {
   default     = null
   description = "How agent users reach GitHub: through Octo STS, which trades each identity's Teleport JWT-SVID for a 1-hour installation token of the App, limited to what that identity's trust policy grants (the root's github.tf writes the policies). Nothing on the VM holds a GitHub key. git and gh ask for a token for the repo's owner. The root's github.tf keeps the App off those repos' default branches. null: no GitHub access for agents."
 }
+
+variable "claude_sandbox_domains" {
+  type = list(string)
+  default = [
+    "github.com", "*.github.com", "*.githubusercontent.com", "ghcr.io",
+    "*.googleapis.com", "accounts.google.com",
+    "cache.nixos.org", "*.flox.dev",
+    "registry.npmjs.org", "registry.yarnpkg.com",
+    "proxy.golang.org", "sum.golang.org",
+    "pypi.org", "files.pythonhosted.org",
+    "crates.io", "*.crates.io",
+  ]
+  description = "Hosts Claude Code's sandboxed Bash commands reach without asking, on top of the Teleport proxy and Octo STS (added from teleport_proxy_addr and agent_github). Another host prompts in an interactive session. Wildcards are *.domain only."
+}

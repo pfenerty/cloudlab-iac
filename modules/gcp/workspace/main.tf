@@ -43,6 +43,49 @@ locals {
   iap_range = "35.235.240.0/20"
 }
 
+# Claude Code's managed settings, for every user on the box (managed settings
+# can't be scoped to a user), which nothing in a user's or a repository's
+# settings overrides:
+#   - a SessionStart hook (claude-session-context.sh): it warns when Claude
+#     runs as dev, and tells agents' Claude its identity and how its PRs merge
+#   - the sandbox (bubblewrap) for the Bash tool: writes only in the session's
+#     working directory, $TMPDIR and the caches below; network only through
+#     Claude Code's proxy, to claude_sandbox_domains without asking. It
+#     refuses to start without the sandbox, and nothing retries a command
+#     outside it. docker runs outside: it's the user's own rootless daemon,
+#     and can do nothing the user can't. dev's Claude is sandboxed too: dev
+#     holds your forwarded SSH agent and gcloud login.
+locals {
+  claude_sandbox_write = ["~/.cache", "~/.npm", "~/go", "~/.cargo"]
+  claude_sandbox_domains = distinct(compact(concat(var.claude_sandbox_domains, [
+    split(":", var.teleport_proxy_addr)[0],
+    try(regex("^https://([^/:]+)", var.agent_github.sts_url)[0], ""),
+  ])))
+  claude_managed_settings = jsonencode({
+    hooks = {
+      SessionStart = [{
+        hooks = [{ type = "command", command = "/usr/local/lib/devbox/claude-session-context" }]
+      }]
+    }
+    sandbox = {
+      enabled                   = true
+      failIfUnavailable         = true
+      allowUnsandboxedCommands  = false
+      excludedCommands          = ["docker"]
+      enableWeakerNestedSandbox = false
+      allowNestedUserNamespaces = false
+      filesystem = {
+        allowWrite = local.claude_sandbox_write
+        disabled   = false
+      }
+      network = {
+        allowedDomains      = local.claude_sandbox_domains
+        allowAllUnixSockets = false
+      }
+    }
+  })
+}
+
 # The boot script, rendered from the module's inputs alone (no resource
 # attributes), so CI can render it with sample values and shellcheck it:
 # scripts/check-boot-script.
@@ -75,6 +118,8 @@ locals {
     agent_shell_files         = var.agent_shell_files
     checkouts                 = local.checkouts
     claude_session_context    = trimsuffix(file("${path.module}/claude-session-context.sh"), "\n")
+    claude_managed_settings   = local.claude_managed_settings
+    claude_sandbox_write      = local.claude_sandbox_write
     github_reviewer           = try(coalesce(var.agent_github.reviewer), "")
     dockerd_rootless          = trimsuffix(file("${path.module}/dockerd-rootless.sh"), "\n")
     claude_auth               = var.agent_claude_auth

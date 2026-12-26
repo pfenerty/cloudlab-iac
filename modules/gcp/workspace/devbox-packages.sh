@@ -46,6 +46,10 @@ want gh gh
 want rootlesskit rootlesskit
 want newuidmap uidmap
 want slirp4netns slirp4netns
+# Claude Code's sandbox (the managed settings require it).
+want bwrap bubblewrap
+want socat socat
+want rg ripgrep
 dpkg-query -W -f='${Status}' dbus-user-session 2>/dev/null | grep -q 'ok installed' ||
   apt_wanted+=(dbus-user-session)
 
