@@ -2,7 +2,7 @@
 # Docker's images and volumes, and the Teleport node's identity. The VM formats it on first use and mounts it at /data.
 resource "google_compute_disk" "data" {
   project = var.project_id
-  name    = "${var.name}-data"
+  name    = coalesce(var.data_disk_name, "${var.name}-data")
   zone    = local.zone
   type    = "hyperdisk-balanced"
   size    = var.data_disk_size

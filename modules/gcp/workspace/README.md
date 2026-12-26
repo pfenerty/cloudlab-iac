@@ -114,6 +114,25 @@ month more, but Google can't shrink a disk in place: it takes a new disk and
 a copy (`prevent_destroy` guards this one). The Teleport VM is already the
 smallest that holds Teleport (e2-micro's 1 GiB isn't enough).
 
+## Shrinking the data disk
+
+A disk can grow in place, never shrink. To make it smaller, move to a new disk
+under a new name (`data_disk_name`) and copy the files across. Done once
+(lab-0sg, 2026-12-26: `devbox-data`, 200 GiB, to `devbox-userdata`, 100 GiB):
+
+1. `scripts/devbox down`, and snapshot the old disk.
+2. `tofu state rm module.workspace.google_compute_disk.data`: tofu forgets the
+   old disk without deleting it (`prevent_destroy` would refuse a replace).
+3. Set `data_disk_name` and `data_disk_size`, plan and apply: a new blank
+   disk, its snapshot schedule, and a template that attaches it.
+4. Before any devbox boots on it (boot would format it blank and start
+   empty): a throwaway VM with no service account mounts the old disk
+   read-only and the new one, formats the new one as boot would
+   (`mkfs.ext4 -m 0 -L devbox-data`), and copies with `rsync -aHAXS
+   --numeric-ids`.
+5. `scripts/devbox up`, check, compare. Delete the old disk once you're sure;
+   its snapshot and its scheduled ones stay until you delete them.
+
 ## Boot
 
 Every VM runs [`startup.sh.tftpl`](startup.sh.tftpl) on boot. It formats the

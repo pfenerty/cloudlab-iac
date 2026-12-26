@@ -85,6 +85,12 @@ variable "disk_throughput" {
   }
 }
 
+variable "data_disk_name" {
+  type        = string
+  default     = null
+  description = "The data disk's name; default <name>-data. A disk can't shrink: to make it smaller, take it out of the state (keeping it), set a new name and size, apply, and copy its files across before the next boot (the README's \"Shrinking the data disk\")."
+}
+
 variable "data_disk_size" {
   type        = number
   default     = 200

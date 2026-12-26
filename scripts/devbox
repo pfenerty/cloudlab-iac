@@ -22,6 +22,7 @@ PROJECT="${DEVBOX_PROJECT:-pfenerty-cloudlab}"
 ZONE="${DEVBOX_ZONE:-us-central1-a}"
 NAME="${DEVBOX_NAME:-devbox}"
 LOGIN="${DEVBOX_LOGIN:-dev}"
+DATA_DISK="${DEVBOX_DATA_DISK:-$NAME-userdata}"
 
 gc() { gcloud --project "$PROJECT" --quiet "$@"; }
 
@@ -130,14 +131,14 @@ down() {
 status() {
   echo "VM:        ${NAME} $(state || true)"
   echo "Template:  $(latest_template)"
-  gc compute disks describe "$NAME-data" --zone "$ZONE" \
+  gc compute disks describe "$DATA_DISK" --zone "$ZONE" \
     --format='value(format("Data disk: {0} {1} GB, attached to: {2}", name, sizeGb, users.basename().list()))'
   if node_online; then echo "Teleport:  online"; else echo "Teleport:  not joined"; fi
 }
 
 snapshot() {
-  local snap="$NAME-data-manual-$(date +%Y%m%d-%H%M%S)"
-  gc compute disks snapshot "$NAME-data" --zone "$ZONE" --snapshot-names="$snap" >/dev/null
+  local snap="$DATA_DISK-manual-$(date +%Y%m%d-%H%M%S)"
+  gc compute disks snapshot "$DATA_DISK" --zone "$ZONE" --snapshot-names="$snap" >/dev/null
   echo "Snapshot $snap created."
 }
 
