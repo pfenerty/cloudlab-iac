@@ -88,6 +88,17 @@ and images named `devbox-image-*`. The build VM has no service account.
 Actions reads only public repositories' locks; a build from the Mac also
 reads the private ones gh can.
 
+A repository's environment comes from its default branch, and activating it
+runs its hooks, so the build doesn't activate them as root. Each one
+activates as `devbox-image-env`, a throwaway unprivileged user cut off from
+the metadata server, in a transient systemd unit with no privilege gain, a
+read-only `/usr` and `/etc` and a private `/tmp`, killed whole when
+activation ends. The user, its home, its copies of the environments and
+every file it owns are then deleted; a file of its that remains fails the
+build. What stays is the store: root roots the packages in
+`/nix/var/nix/gcroots/devbox-image`, taking only the environments'
+`.flox/run` links that name a valid store path.
+
 ## Idle cost
 
 What the lab costs a month with the devbox off (it powers itself off when
