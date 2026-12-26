@@ -11,12 +11,14 @@
 #   - gh goes through the wrapper and its token reaches GitHub
 #   - Google: a token, and that it is the identity's own service account
 #   - Kubernetes: kubectl can read pods and can't read Secrets
+#   - Claude Code's sandbox (bubblewrap) starts for the user
 #   - the tools resolve
 #
 # And for the box: the boot script succeeded, Teleport and every tbot run,
 # the metadata firewall covers the agents group, Nix's build users and dev,
-# dev isn't root (no root sudo, not in the docker or sudo groups), and only
-# root is a Nix trusted user. Prints ok / warn / FAIL per check and exits
+# dev isn't root (no root sudo, not in the docker or sudo groups), Claude
+# Code's managed settings require its sandbox, and only root is a Nix
+# trusted user. Prints ok / warn / FAIL per check and exits
 # 1 on any FAIL. Never prints a credential.
 set -uo pipefail
 
@@ -70,6 +72,16 @@ if [ "${1:-}" = --as-agent ]; then
     secrets=$(kubectl auth can-i get secrets -A 2>/dev/null)
     if [ "$pods" = yes ] && [ "$secrets" = no ]; then out ok "Kubernetes: reads pods, not Secrets"
     else out FAIL "Kubernetes: can-i get pods=${pods:-error}, get secrets=${secrets:-error}"; fi
+  fi
+
+  # Claude Code's sandbox (managed settings): bubblewrap must start for this
+  # user, with its own user and network namespaces, as Claude's Bash runs it.
+  if ! command -v bwrap >/dev/null || ! command -v socat >/dev/null; then
+    out FAIL "Claude sandbox: bubblewrap or socat missing (devbox-packages)"
+  elif bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent true 2>/dev/null; then
+    out ok "Claude sandbox: bubblewrap works for $(id -un)"
+  else
+    out FAIL "Claude sandbox: bubblewrap can't start for $(id -un) (AppArmor? /etc/apparmor.d/devbox-bwrap)"
   fi
 
   missing=""
@@ -146,6 +158,15 @@ trap 'rm -f "$results"' EXIT
     *" docker "* | *" sudo "*) out FAIL "dev is in the docker or sudo group:$groups" ;;
     *) out ok "dev is in neither the docker nor the sudo group" ;;
   esac
+
+  # Claude Code's sandbox is on for everyone, and can't be skipped or retried
+  # around (managed settings; the module's claude_managed_settings).
+  if jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sandbox.allowUnsandboxedCommands == false' \
+    /etc/claude-code/managed-settings.json >/dev/null 2>&1; then
+    out ok "Claude sandbox on (managed settings: required, no unsandboxed retries)"
+  else
+    out FAIL "Claude sandbox not required by /etc/claude-code/managed-settings.json"
+  fi
 
   if command -v nix >/dev/null; then
     trusted=$(nix --extra-experimental-features nix-command config show trusted-users 2>/dev/null)

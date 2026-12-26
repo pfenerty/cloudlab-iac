@@ -604,11 +604,12 @@ usermod --shell ${agent_shell} ${a.user}
 as_user ${a.user} sh -c 'f=${a.home}/.zshenv; [ -e "$f" ] || [ -L "$f" ] || : > "$f"'
 %{ endfor ~}
 
-# Claude Code's managed settings (every user on the box): a SessionStart hook
-# that warns when Claude runs as dev, who holds your identities (agent work
-# belongs to an agent user: devbox-agent -C), and tells agents' Claude which
-# identity it has and how its PRs get merged. The script is
-# claude-session-context.sh; agents get their access summary from
+# Claude Code's managed settings (every user on the box; the module's
+# claude_managed_settings says what's in them): a SessionStart hook that warns
+# when Claude runs as dev, who holds your identities (agent work belongs to an
+# agent user: devbox-agent -C), and tells agents' Claude which identity it has
+# and how its PRs get merged; and the sandbox for its Bash tool. The hook's
+# script is claude-session-context.sh; agents get their access summary from
 # /etc/devbox/agent-access (above).
 install -d -m 0755 /etc/claude-code /usr/local/lib/devbox
 cat > /usr/local/lib/devbox/claude-session-context <<'CLAUDE_SESSION_CONTEXT'
@@ -616,19 +617,32 @@ ${claude_session_context}
 CLAUDE_SESSION_CONTEXT
 chmod 0755 /usr/local/lib/devbox/claude-session-context
 cat > /etc/claude-code/managed-settings.json <<'MANAGED_SETTINGS'
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          { "type": "command", "command": "/usr/local/lib/devbox/claude-session-context" }
-        ]
-      }
-    ]
-  }
-}
+${claude_managed_settings}
 MANAGED_SETTINGS
 chmod 0644 /etc/claude-code/managed-settings.json
+
+# The sandbox's writable caches have to exist before Claude starts (bubblewrap
+# can't bind a missing path), in each home, made by its owner.
+%{ for u in concat(["dev"], [for a in agents : a.user]) ~}
+as_user ${u} sh -c 'cd && mkdir -p ${join(" ", [for d in claude_sandbox_write : trimprefix(d, "~/")])}'
+%{ endfor ~}
+
+# Ubuntu lets only programs with an AppArmor profile that allows it create
+# unprivileged user namespaces; rootlesskit has one, bubblewrap (the sandbox)
+# gets this one, unless a profile for it exists already.
+if [ -d /sys/kernel/security/apparmor ] && [ -x /usr/bin/bwrap ] &&
+  ! grep -rqsE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/bwrap' --exclude=devbox-bwrap /etc/apparmor.d; then
+  cat > /etc/apparmor.d/devbox-bwrap <<'APPARMOR'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile devbox-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/devbox-bwrap>
+}
+APPARMOR
+  apparmor_parser -r /etc/apparmor.d/devbox-bwrap || echo "devbox: couldn't load the bubblewrap AppArmor profile" >&2
+fi
 
 # Rex for dev only: ~/.local/bin/rex, what Rex's installer does with --user,
 # without running the installer. The release's archive (the rex binary alone)
