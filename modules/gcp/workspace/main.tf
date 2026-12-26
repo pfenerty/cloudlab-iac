@@ -89,6 +89,9 @@ resource "google_compute_instance_template" "this" {
     disk_type    = "hyperdisk-balanced"
     disk_size_gb = var.boot_disk_size
     labels       = var.labels
+
+    provisioned_iops       = var.disk_iops
+    provisioned_throughput = var.disk_throughput
   }
 
   # The data disk, attached read-write by name. A template that does this can

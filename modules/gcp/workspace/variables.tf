@@ -65,6 +65,26 @@ variable "boot_disk_size" {
   description = "Boot disk size in GiB. It's recreated with every VM and holds nothing worth keeping."
 }
 
+variable "disk_iops" {
+  type        = number
+  default     = 3000
+  description = "Provisioned IOPS of the boot and data disks (Hyperdisk Balanced). 3000 is what each disk gets at no charge; every IOPS above it is billed monthly, even while the VM is off."
+  validation {
+    condition     = var.disk_iops >= 3000
+    error_message = "disk_iops is at least 3000."
+  }
+}
+
+variable "disk_throughput" {
+  type        = number
+  default     = 140
+  description = "Provisioned throughput in MiB/s of the boot and data disks (Hyperdisk Balanced). 140 is what each disk gets at no charge; more is billed monthly, even while the VM is off."
+  validation {
+    condition     = var.disk_throughput >= 140
+    error_message = "disk_throughput is at least 140."
+  }
+}
+
 variable "data_disk_size" {
   type        = number
   default     = 200

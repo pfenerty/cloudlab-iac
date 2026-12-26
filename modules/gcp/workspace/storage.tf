@@ -8,6 +8,10 @@ resource "google_compute_disk" "data" {
   size    = var.data_disk_size
   labels  = var.labels
 
+  # The free baseline: more would be billed every month, idle or not.
+  provisioned_iops       = var.disk_iops
+  provisioned_throughput = var.disk_throughput
+
   lifecycle {
     prevent_destroy = true
   }
