@@ -83,6 +83,7 @@ module "workspace" {
   zone                = local.zone
   teleport_proxy_addr = module.teleport.proxy_addr
   agent_identity      = module.agent_identity
+  agent_claude_auth   = local.agent_claude_auth
   labels              = local.labels
 
   # The newest devbox image (scripts/devbox-image), resolved at each `devbox
@@ -171,6 +172,11 @@ module "workspace" {
 # the checkouts devbox-agent -C runs as it by default. Adding one is an entry
 # here, then applying this root and the Teleport root (teleport/).
 locals {
+  # How agents' Claude Code authenticates (modules/gcp/workspace's
+  # agent_claude_auth): subscription (a claude setup-token token) or api_key.
+  # Only that secret is readable by the identities.
+  agent_claude_auth = "subscription"
+
   agent_identities = {
     # Debugs, re-runs and fixes CI. On homelab it has what every identity has
     # (agent_kubernetes_base: read all but Secrets, plus the devagent-debug
@@ -230,6 +236,19 @@ module "agent_identity" {
   project_id            = local.project_id
   teleport_cluster_name = module.teleport.cluster_name
   identities            = keys(local.agent_identities)
+
+  # Each identity runs Claude Code, so each reads the credential in use
+  # (agent_claude_auth), and none the other.
+  secrets = {
+    agent-anthropic-api-key = {
+      description = "Claude API key from the Anthropic Console's agents workspace, for Claude Code as the agent users"
+      readers     = local.agent_claude_auth == "api_key" ? keys(local.agent_identities) : []
+    }
+    agent-claude-oauth-token = {
+      description = "Claude Code token for the user's subscription (claude setup-token), for Claude Code as the agent users"
+      readers     = local.agent_claude_auth == "subscription" ? keys(local.agent_identities) : []
+    }
+  }
 }
 
 # GitHub tokens for Teleport-issued identities: Octo STS checks a JWT-SVID

@@ -23,9 +23,11 @@ gcloud / SDK as agent-<name> --JWT--> Google STS (this pool trusts Teleport's is
 - Per identity, a credential configuration (`identities[name].credential_config`),
   which the workspace writes to `/etc/devbox/agent-<name>-gcp-credentials.json`
   and points that user's gcloud and SDKs at. It isn't secret.
-- Secret Manager secrets only the agent identities can read (`var.secrets`; by default
-  `agent-anthropic-api-key` and `agent-claude-oauth-token`). Terraform creates
-  the containers and the grant.
+- Secret Manager secrets for the agent identities (`var.secrets`; by default
+  `agent-anthropic-api-key` and `agent-claude-oauth-token`), each readable by
+  the identities its `readers` list and nobody else. Terraform creates the
+  containers and the grants. The root lists every identity as a reader of
+  the Claude credential in use (`agent_claude_auth`), and none of the other.
   You add each value with `gcloud secrets versions add`, so values never touch
   state.
 - STS, IAM, IAM Credentials and Secret Manager enabled on the project.

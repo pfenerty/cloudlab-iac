@@ -456,6 +456,28 @@ pbpaste | gcloud secrets versions add agent-anthropic-api-key --project pfenerty
 A new subscription token reaches new agent shells within an hour (or at once
 on a new VM). A new API key reaches Claude Code within 5 minutes.
 
+Only the credential `agent_claude_auth` picks is readable by the identities
+(the root's `agent_claude_auth` local sets both). Switching modes means
+adding the other secret's value first, then applying.
+
+**Rotation.** A `claude setup-token` token is valid for a year, and every
+identity shares it. Make a new one before it expires, and whenever an agent
+user may have leaked it. Add it as a new version (above), then disable the
+old one:
+
+```sh
+gcloud secrets versions list agent-claude-oauth-token --project pfenerty-cloudlab   # created: when the current one was made
+gcloud secrets versions disable OLD --secret agent-claude-oauth-token --project pfenerty-cloudlab
+```
+
+Then revoke the old token in your Claude account settings, if it's listed
+there. An API key (`api_key` mode) doesn't expire: rotate it in the Console's
+agents workspace the same way when an agent user may have leaked it. That's
+the reason to prefer it, since it's billed and revoked apart from you. A
+separate key per identity would need a secret per identity, which this
+module's `secrets` map can hold (one reader each), but the workspace reads
+only one.
+
 After changing the Teleport half, apply the Teleport root
 ([`teleport/`](../../../teleport)) after the main one.
 
