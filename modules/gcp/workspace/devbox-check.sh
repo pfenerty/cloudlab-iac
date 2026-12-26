@@ -168,6 +168,23 @@ trap 'rm -f "$results"' EXIT
     out FAIL "Claude sandbox not required by /etc/claude-code/managed-settings.json"
   fi
 
+  # dev's own Google identity (agent_identity.dev): its tbot, and a token for
+  # devbox-dev@ in dev's login shell, rather than a gcloud login.
+  if [ -e /etc/systemd/system/devbox-dev-tbot.service ]; then
+    if systemctl is-active -q devbox-dev-tbot; then out ok "dev's tbot running"
+    else out FAIL "tbot devbox-dev-tbot not running"; fi
+    # shellcheck disable=SC2016 # expanded by dev's shell
+    email=$(runuser -l dev -c 'tok=$(gcloud auth print-access-token 2>/dev/null) &&
+      curl -s -m 10 --data-urlencode "access_token=$tok" https://oauth2.googleapis.com/tokeninfo |
+      jq -r ".email // empty"' 2>/dev/null)
+    case $email in
+      devbox-dev@*) out ok "dev's Google: token for $email" ;;
+      *) out FAIL "dev's Google: token is for ${email:-nobody}, not devbox-dev@" ;;
+    esac
+  else
+    out warn "dev has no Google identity of its own (agent_identity.dev)"
+  fi
+
   if command -v nix >/dev/null; then
     trusted=$(nix --extra-experimental-features nix-command config show trusted-users 2>/dev/null)
     if [ "$trusted" = root ]; then out ok "Nix trusted-users: root only"

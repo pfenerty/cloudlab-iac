@@ -1,5 +1,5 @@
-# tbot for the agent identity ${identity}: joins Teleport as its bot, and
-# writes its credentials for ${user} alone.
+# tbot for the identity ${identity}: joins Teleport as its bot, and writes
+# its credentials for ${user} alone.
 version: v2
 proxy_server: ${proxy_addr}
 onboarding:
@@ -8,7 +8,7 @@ onboarding:
 # On the boot disk: each new VM joins afresh.
 storage:
   type: directory
-  path: /var/lib/devbox-agent-${identity}-tbot
+  path: ${state_dir}
 services:
   - type: workload-identity-jwt
     selector:

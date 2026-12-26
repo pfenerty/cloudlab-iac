@@ -6,7 +6,8 @@
 # and lets exactly that SPIFFE ID impersonate the identity's own service
 # account. So each identity acts in Google Cloud as itself, never as the VM
 # (devbox@), a person or another identity, and its access ends when Teleport
-# stops issuing it JWTs.
+# stops issuing it JWTs. Optionally (var.dev) the person on the workspace
+# gets an identity the same way, apart from every agent's.
 
 # STS does the token exchange; IAM Credentials mints the service account's
 # tokens. Left on if this module is ever destroyed.
@@ -67,7 +68,29 @@ resource "google_service_account_iam_member" "agent_federation" {
   member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.teleport.name}/subject/${each.value.spiffe_id}"
 }
 
+# The person on the workspace, the same way: dev's tbot keeps a JWT-SVID for
+# this SPIFFE ID, and only it can impersonate this service account. So dev's
+# gcloud and tofu use short-lived credentials instead of a login on the disk.
+resource "google_service_account" "dev" {
+  count = var.dev == null ? 0 : 1
+
+  project      = var.project_id
+  account_id   = var.dev.account_id
+  display_name = "You on the dev workspace (its dev user)"
+  description  = "Impersonated only by ${local.dev_spiffe_id}, through the Teleport workload identity pool"
+}
+
+resource "google_service_account_iam_member" "dev_federation" {
+  count = var.dev == null ? 0 : 1
+
+  service_account_id = google_service_account.dev[0].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.teleport.name}/subject/${local.dev_spiffe_id}"
+}
+
 locals {
+  dev_spiffe_id = var.dev == null ? "" : "spiffe://${var.teleport_cluster_name}${var.dev.spiffe_path}"
+
   provider_name = google_iam_workload_identity_pool_provider.teleport.name
 
   identities = {
@@ -82,21 +105,26 @@ locals {
   # Per identity, a credential configuration, as `gcloud iam
   # workload-identity-pools create-cred-config` writes it. Not a secret: it
   # says where to find the JWT and what to exchange it for. gcloud and every
-  # Google SDK read it.
-  credential_configs = {
-    for name, i in local.identities : name => jsonencode({
+  # Google SDK read it. Keyed agent/<name>, and dev.
+  credential_sources = merge(
+    { for n, x in local.identities : "agent/${n}" => { jwt_path = x.jwt_path, email = google_service_account.agent[n].email } },
+    var.dev == null ? {} : { dev = { jwt_path = var.dev.jwt_path, email = google_service_account.dev[0].email } },
+  )
+  credential_config = {
+    for k, c in local.credential_sources : k => jsonencode({
       universe_domain                   = "googleapis.com"
       type                              = "external_account"
       audience                          = "//iam.googleapis.com/${local.provider_name}"
       subject_token_type                = "urn:ietf:params:oauth:token-type:jwt"
       token_url                         = "https://sts.googleapis.com/v1/token"
-      service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${google_service_account.agent[name].email}:generateAccessToken"
+      service_account_impersonation_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${c.email}:generateAccessToken"
       credential_source = {
-        file   = i.jwt_path
+        file   = c.jwt_path
         format = { type = "text" }
       }
     })
   }
+  credential_configs = { for n in keys(local.identities) : n => local.credential_config["agent/${n}"] }
 }
 
 # Secrets only agents may read: the containers, here; the values, never.

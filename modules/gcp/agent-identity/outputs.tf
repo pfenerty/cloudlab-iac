@@ -12,6 +12,18 @@ output "identities" {
   }
 }
 
+output "dev" {
+  description = "The person's identity (var.dev), or null: its service account, SPIFFE path and ID, where tbot must write its JWT, and its Google credential configuration (JSON; not a secret)."
+  value = var.dev == null ? null : {
+    service_account_email  = google_service_account.dev[0].email
+    service_account_member = google_service_account.dev[0].member
+    spiffe_path            = var.dev.spiffe_path
+    spiffe_id              = local.dev_spiffe_id
+    jwt_path               = var.dev.jwt_path
+    credential_config      = local.credential_config["dev"]
+  }
+}
+
 output "jwt_audience" {
   description = "The audience tbot must request for the identities' Google JWTs."
   value       = "https://iam.googleapis.com/${local.provider_name}"

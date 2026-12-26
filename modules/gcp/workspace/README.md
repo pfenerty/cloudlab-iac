@@ -291,8 +291,29 @@ metadata server. That token is the VM's Google identity, and the Teleport
 node and every agent identity's bot join with it, so a `dev` that could read
 it, or become root, could act as all of them. So whatever runs as `dev`
 (Claude Code as `dev`, the Rex server and its tailnet path, your dotfiles,
-a package's install script) holds your logins on the box (gh, gcloud,
-claude), not the box and every identity on it.
+a package's install script) holds your logins on the box (gh, claude), not
+the box and every identity on it.
+
+### dev's Google identity
+
+dev's gcloud, the Google SDKs and OpenTofu use a Google identity of dev's own,
+`devbox-dev@`, the same way an agent identity does: a tbot as root
+(`devbox-dev-tbot`, its own Teleport bot `devbox-dev`) keeps a JWT-SVID for
+`spiffe://<cluster>/devbox/dev` in `/run/devbox-dev/creds`, readable by dev
+alone, and `/etc/profile.d/devbox-agent-gcp.sh` points dev's login shells at
+its credential configuration. Nothing long-lived is on the disk: the JWT
+lasts an hour.
+
+It can read, not change: Viewer on the project, and the state bucket's
+objects. That is enough for `tofu plan` here, which runs with `-lock=false`
+(dev's `TF_CLI_ARGS_plan`), since it can't write the lock. Apply from your
+Mac. Viewer can't read Secret Manager values, but Terraform state holds the
+secrets it knows, as it does for anyone who can plan. The root's GitHub and
+Teleport providers still need their own logins (`gh`, `tsh`).
+
+Revoke any gcloud login from before, once: as dev, `gcloud auth revoke
+--all` and `gcloud auth application-default revoke`. `devbox-check` fails if
+dev's token isn't for `devbox-dev@`.
 
 Root is the `devbox-admin` login, reached only through Teleport's
 `devbox-admin` role, which requires per-session MFA (`teleport/`):

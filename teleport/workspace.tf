@@ -158,3 +158,70 @@ resource "teleport_role" "workspace_admin" {
     }
   }
 }
+
+# The person's identity on the workspace (its dev user), like an agent's: a
+# bot that can fetch its own workload identity and nothing else, joined by
+# its own tbot on the VM. Google exchanges its JWT-SVIDs for devbox-dev@.
+# Absent until the main root's workspace output has it.
+locals {
+  workspace_dev = { for k, d in { dev = try(local.workspace.dev, null) } : k => d if d != null }
+}
+
+resource "teleport_role" "dev" {
+  for_each = local.workspace_dev
+
+  version = "v7"
+  metadata = {
+    name        = each.value.bot_name
+    description = "You on the dev workspace (its dev user): your workload identity only"
+  }
+  spec = {
+    allow = {
+      workload_identity_labels = { workload = [each.value.bot_name] }
+      rules = [{
+        resources = ["workload_identity"]
+        verbs     = ["list", "read"]
+      }]
+    }
+  }
+}
+
+resource "teleport_workload_identity" "dev" {
+  for_each = local.workspace_dev
+
+  version = "v1"
+  metadata = {
+    name   = each.value.bot_name
+    labels = { workload = each.value.bot_name }
+  }
+  spec = {
+    spiffe = { id = each.value.spiffe_path }
+  }
+}
+
+resource "teleport_bot" "dev" {
+  for_each = local.workspace_dev
+
+  version = "v1"
+  metadata = {
+    name = each.value.bot_name
+  }
+  spec = {
+    roles = [teleport_role.dev[each.key].metadata.name]
+  }
+}
+
+resource "teleport_provision_token" "dev" {
+  for_each = local.workspace_dev
+
+  version = "v2"
+  metadata = {
+    name = each.value.token_name
+  }
+  spec = {
+    roles       = ["Bot"]
+    bot_name    = teleport_bot.dev[each.key].metadata.name
+    join_method = "gcp"
+    gcp         = { allow = local.workspace_gcp_allow }
+  }
+}

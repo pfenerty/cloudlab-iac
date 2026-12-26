@@ -30,6 +30,13 @@ gcloud / SDK as agent-<name> --JWT--> Google STS (this pool trusts Teleport's is
   the Claude credential in use (`agent_claude_auth`), and none of the other.
   You add each value with `gcloud secrets versions add`, so values never touch
   state.
+- Optionally (`dev`), the same for the person on the workspace: a service
+  account `devbox-dev@`, impersonable only by `spiffe://<cluster>/devbox/dev`,
+  and its credential configuration (the `dev` output), which the workspace
+  points the dev user's gcloud and SDKs at. Its JWT comes from its own tbot
+  and bot (`devbox-dev`), so it never reads an agent's, or they its. The root
+  grants it read access only (Viewer, and the state bucket's objects), so
+  dev can plan but not apply from the box.
 - STS, IAM, IAM Credentials and Secret Manager enabled on the project.
 
 The Teleport half: each identity's bot, its roles, its workload identity and

@@ -49,4 +49,13 @@ locals {
       jwt_path    = var.agent_identity.identities[name].jwt_path
     }
   }
+
+  # The person's identity (dev), like an agent's but with no GitHub or
+  # Kubernetes: its own tbot and bot, and a Google service account.
+  dev_identity = var.agent_identity.dev == null ? null : {
+    bot_name    = "${var.name}-dev"
+    token_name  = "${var.name}-dev-gcp"
+    spiffe_path = var.agent_identity.dev.spiffe_path
+    jwt_path    = var.agent_identity.dev.jwt_path
+  }
 }
