@@ -39,6 +39,9 @@ const usage = `devbox: the cloud dev workspace (modules/gcp/workspace), from you
   devbox config validate [--strict] FILE|-
                    check a devbox-config document against this tool's schema
   devbox version   this tool's version
+  devbox box NAME [ARGS...]
+                   on the VM: run an on-box helper (devbox-agent, devbox-check, ...),
+                   which is also what the binary does when linked under that name
 
 Needs tsh (tsh login --proxy=...) and gcloud, logged in. Settings come from
 the environment (DEVBOX_PROJECT, DEVBOX_ZONE, DEVBOX_NAME, DEVBOX_LOGIN,
