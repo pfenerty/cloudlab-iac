@@ -10,6 +10,7 @@
 #   devbox down      delete the VM; the data disk stays
 #   devbox status    the VM, its data disk and its Teleport node
 #   devbox ssh [..]  tsh ssh dev@devbox, passing any extra arguments
+#   devbox admin     root on the box: tsh ssh devbox-admin@devbox, with MFA
 #   devbox check     smoke-test the box's auth and tools (devbox-check on the VM)
 #   devbox snapshot  take an on-demand snapshot of the data disk
 #   devbox tailnet   the box's Rex server on your tailnet: status, or the sign-in link
@@ -22,6 +23,8 @@ PROJECT="${DEVBOX_PROJECT:-pfenerty-cloudlab}"
 ZONE="${DEVBOX_ZONE:-us-central1-a}"
 NAME="${DEVBOX_NAME:-devbox}"
 LOGIN="${DEVBOX_LOGIN:-dev}"
+# Root on the box (dev has no sudo): Teleport asks for MFA for each session.
+ADMIN_LOGIN="${DEVBOX_ADMIN_LOGIN:-devbox-admin}"
 DATA_DISK="${DEVBOX_DATA_DISK:-$NAME-userdata}"
 
 gc() { gcloud --project "$PROJECT" --quiet "$@"; }
@@ -163,7 +166,7 @@ tailnet() {
 cmd="${1:-status}"
 shift || true
 case "$cmd" in
-  up | down | status | ssh | check | snapshot | tailnet | repo) preflight "$cmd" ;;
+  up | down | status | ssh | admin | check | snapshot | tailnet | repo) preflight "$cmd" ;;
 esac
 case "$cmd" in
   up) up "$@" ;;
@@ -171,8 +174,9 @@ case "$cmd" in
   down) down ;;
   status) status ;;
   ssh) exec tsh ssh "$@" "$LOGIN@$NAME" ;;
+  admin) exec tsh ssh "$@" "$ADMIN_LOGIN@$NAME" ;;
   snapshot) snapshot ;;
   check) check "$@" ;;
   tailnet) tailnet ;;
-  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
 esac

@@ -5,6 +5,9 @@ output "teleport" {
     zone            = local.zone
     service_account = google_service_account.this.email
     node_token_name = local.join_token_name
+    # The Linux login with root on the VM (startup.sh.tftpl). Only the
+    # Teleport role that requires per-session MFA grants it.
+    admin_login = "devbox-admin"
     agents = {
       for name, a in local.agents : name => {
         bot_name    = a.bot_name

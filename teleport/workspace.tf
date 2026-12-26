@@ -127,3 +127,34 @@ resource "teleport_provision_token" "agent" {
     gcp         = { allow = local.workspace_gcp_allow }
   }
 }
+
+# Root on the workspace, for people: the devbox-admin login, which has sudo
+# (dev has none, modules/gcp/workspace). Only this role grants it, and it
+# needs per-session MFA, so every root session takes a fresh second factor
+# and is recorded. Roles that grant the dev login don't need MFA, so
+# `tsh ssh dev@devbox` and Rex over ssh://devbox stay as they are: Teleport
+# asks for MFA per role that grants the login. Give it to your user
+# (README.md, Users).
+resource "teleport_role" "workspace_admin" {
+  version = "v7"
+  metadata = {
+    name        = "devbox-admin"
+    description = "Root on the dev workspace (login ${local.workspace.admin_login}), with per-session MFA"
+  }
+
+  spec = {
+    options = {
+      # 1 is SESSION: an MFA check for each session.
+      require_session_mfa = 1
+    }
+    allow = {
+      logins = [local.workspace.admin_login]
+      # The persistent workspace's node (modules/gcp/workspace,
+      # teleport.yaml.tftpl), not scratch VMs.
+      node_labels = {
+        env  = ["dev"]
+        kind = ["persistent"]
+      }
+    }
+  }
+}

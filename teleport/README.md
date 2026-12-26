@@ -43,7 +43,10 @@ People stay in Teleport: their passwords and second factors aren't
 configuration. Give yourself the roles once:
 
 ```sh
-tctl users update <you> --set-roles editor,access,kube-admin --set-logins <you>,dev
+tctl users update <you> --set-roles editor,access,kube-admin,devbox-admin --set-logins <you>,dev
 ```
 
-The `access` role needs the `dev` login for the workspace node.
+The `access` role needs the `dev` login for the workspace node. Root on the
+workspace is the `devbox-admin` role's own login (`tsh ssh devbox-admin@devbox`,
+or `scripts/devbox admin`), with per-session MFA. Don't add `devbox-admin` to
+your logins: through `access` it would skip the MFA.

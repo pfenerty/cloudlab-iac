@@ -38,18 +38,35 @@ chmod 0755 /usr/local/sbin/devbox-packages
 
 # --- The dev user -----------------------------------------------------------
 # A fixed UID, so files on the data disk keep their owner across VMs.
+#
+# dev isn't root (lab-w1z): no sudo but to become an agent user, not in the
+# docker group (rootful Docker is root in all but name; dev gets a rootless
+# daemon, below), and no metadata server (its token is the VM's Google
+# identity, which every agent bot's Teleport join trusts). So whatever runs
+# as dev (Claude as dev, Rex and its tailnet path, dotfiles, a package's
+# install script) holds dev's own logins, not the box and its identities.
+# Root on the box is the devbox-admin login, through Teleport with MFA.
 getent group docker >/dev/null || groupadd --system docker
 if ! id dev >/dev/null 2>&1; then
-  useradd --uid 2000 --create-home --home-dir /home/dev --shell ${dev_shell} \
-    --groups docker,sudo dev
+  useradd --uid 2000 --create-home --home-dir /home/dev --shell ${dev_shell} dev
 fi
 usermod --shell ${dev_shell} dev
+for g in docker sudo; do gpasswd -d dev "$g" >/dev/null 2>&1 || true; done
 # zsh's new-user wizard runs before /etc/zsh/zprofile when dev has no zsh
 # startup files, and would stop the first login (and devbox-dotfiles) at a
-# prompt. An empty ~/.zshenv prevents it; dotfiles may replace it.
-[ -e /home/dev/.zshenv ] || install -o dev -g dev -m 0644 /dev/null /home/dev/.zshenv
-echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-dev
-chmod 0440 /etc/sudoers.d/90-dev
+# prompt. An empty ~/.zshenv prevents it; dotfiles may replace it. Created as
+# dev: root never writes through a path a user controls (a symlink there
+# would point root's write anywhere).
+as_user() { runuser -u "$1" -- "$${@:2}"; }
+as_user dev sh -c 'f=/home/dev/.zshenv; [ -e "$f" ] || [ -L "$f" ] || : > "$f"'
+
+# devbox-admin: root on the box, for people. Teleport admits this login only
+# through the devbox-admin role, which needs per-session MFA (teleport/
+# workspace.tf), so each root session is recorded and its MFA in the audit
+# log. Its home is on the boot disk: nothing of it outlives the VM.
+if ! id devbox-admin >/dev/null 2>&1; then
+  useradd --uid 2050 --create-home --home-dir /var/lib/devbox-admin --shell /bin/bash devbox-admin
+fi
 
 # --- The agent users -------------------------------------------------------
 # Coding agents run as agent-<identity> (var.agent_identities), never as dev,
@@ -76,6 +93,25 @@ chmod 0750 ${a.home}
 chmod 0750 /home/dev
 chmod 0700 /data/teleport
 
+# sudo: dev may run anything as an agent user (devbox-agent starts their
+# sessions), and devbox-check, exactly as `devbox check` runs it, as root.
+# Nothing else as root. devbox-admin has root. Checked before it's installed,
+# since a broken file in sudoers.d breaks sudo for everyone.
+rm -f /etc/sudoers.d/90-dev
+cat > /etc/sudoers.d/90-devbox.new <<'SUDOERS'
+dev ALL=(%agents) NOPASSWD: ALL
+dev ALL=(root) NOPASSWD: /usr/local/sbin/devbox-check "", /usr/local/sbin/devbox-check --wait
+devbox-admin ALL=(ALL:ALL) NOPASSWD: ALL
+SUDOERS
+# (sudo skips names with a dot, so the .new file is never read as it is.)
+chmod 0440 /etc/sudoers.d/90-devbox.new
+if visudo -cqf /etc/sudoers.d/90-devbox.new; then
+  mv /etc/sudoers.d/90-devbox.new /etc/sudoers.d/90-devbox
+else
+  rm -f /etc/sudoers.d/90-devbox.new
+  echo "devbox: the sudoers rules didn't parse; dev has no sudo at all" >&2
+fi
+
 # Agents mustn't reach the metadata server: its token is the VM's own Google
 # identity (devbox@), which is also what Teleport's GCP join trusts. One rule
 # for the agents group, which covers every agent user's processes, their
@@ -88,6 +124,10 @@ chmod 0700 /data/teleport
 # the build log (lab-xp8: reproduced, then fixed by this rule). The group's
 # GID is fixed by the Nix installer; it isn't there yet on a first boot,
 # before Flox installs Nix, so the rule names the number.
+#
+# And one for dev (UID 2000), who isn't root either (lab-w1z): with the VM's
+# token dev could join Teleport as any agent's bot. Its rootless Docker's
+# containers are dev's processes too, so the rule covers them.
 cat > /usr/local/sbin/devbox-agent-firewall <<'FIREWALL'
 #!/bin/bash
 set -eu
@@ -101,14 +141,16 @@ for rule in "iptables -d 169.254.169.254" "ip6tables -d fd20:ce::254"; do
     $cmd -C OUTPUT -m owner --gid-owner "$group" --suppl-groups "$@" -j REJECT 2>/dev/null ||
       $cmd -I OUTPUT 1 -m owner --gid-owner "$group" --suppl-groups "$@" -j REJECT
   done
+  $cmd -C OUTPUT -m owner --uid-owner 2000 "$@" -j REJECT 2>/dev/null ||
+    $cmd -I OUTPUT 1 -m owner --uid-owner 2000 "$@" -j REJECT
 done
 FIREWALL
 chmod 0755 /usr/local/sbin/devbox-agent-firewall
 cat > /etc/systemd/system/devbox-agent-firewall.service <<'UNIT'
 [Unit]
-Description=Keep agent users and Nix builds away from the GCE metadata server
+Description=Keep dev, agent users and Nix builds away from the GCE metadata server
 DefaultDependencies=no
-Before=network-pre.target nix-daemon.service%{ for a in agents } user@${a.uid}.service%{ endfor }
+Before=network-pre.target nix-daemon.service user@2000.service%{ for a in agents } user@${a.uid}.service%{ endfor }
 Wants=network-pre.target
 
 [Service]
@@ -368,12 +410,12 @@ PROFILE
 
 # And ~/.kube/config links to the kubeconfig, for shells that aren't login
 # shells and tools that ignore KUBECONFIG. A link, not a copy: tbot replaces
-# the file as it renews it.
+# the file as it renews it. Made as the agent user: as root, a ~/.kube the
+# agent had pointed elsewhere with a symlink would take root's install -d
+# (and its chown) with it.
 %{ for a in agents ~}
 %{ if a.kubeconfig != "" ~}
-install -d -o ${a.user} -g ${a.user} -m 0700 ${a.home}/.kube
-ln -sfn ${a.kubeconfig} ${a.home}/.kube/config
-chown -h ${a.user}:${a.user} ${a.home}/.kube/config
+as_user ${a.user} sh -c 'install -d -m 0700 ${a.home}/.kube && ln -sfn ${a.kubeconfig} ${a.home}/.kube/config'
 %{ endif ~}
 %{ endfor ~}
 
@@ -386,26 +428,31 @@ mkdir -p /etc/docker
 echo '{"data-root": "/data/docker"}' > /etc/docker/daemon.json
 systemctl enable --now docker
 
-# --- Rootless Docker for agent users ----------------------------------------
-# Agents can't use dev's daemon (rootful: the docker group is root in all but
-# name), so each agent user gets its own: Ubuntu's dockerd under rootlesskit,
+# --- Rootless Docker for dev and agent users --------------------------------
+# Nobody but root uses the rootful daemon above (the docker group is root in
+# all but name, and it has no members): Talos-in-Docker and other privileged
+# containers are for devbox-admin, or scratch VMs. dev and each agent user
+# get their own daemon instead: Ubuntu's dockerd under rootlesskit,
 # as that user, in its own user namespace (subuids from useradd). Its socket
 # is /run/user/<uid>/docker.sock and its data ~/.local/share/docker, on the
 # data disk. Containers reach the network through slirp4netns, a process of
 # the user's, so the agents' metadata-server block covers them too, and they
 # can't reach the box's loopback (--disable-host-loopback). Enough for
-# testcontainers, Playwright and builds; not for privileged containers
-# (Talos-in-Docker), which stay with dev or scratch VMs.
+# testcontainers, Playwright and builds; not for privileged containers.
+# dev's images and volumes from before (lab-w1z) are in the rootful daemon's
+# /data/docker; devbox-admin can remove them.
 install -d -m 0755 /usr/local/lib/devbox
 cat > /usr/local/lib/devbox/dockerd-rootless.sh <<'DOCKERD_ROOTLESS'
 ${dockerd_rootless}
 DOCKERD_ROOTLESS
 chmod 0755 /usr/local/lib/devbox/dockerd-rootless.sh
-# A user unit for every user's manager, but only agent users' run it.
+# A user unit for every user's manager, but only dev's and agent users' run
+# it (triggering conditions, |, are ORed).
 cat > /etc/systemd/user/devbox-agent-docker.service <<'UNIT'
 [Unit]
-Description=Rootless Docker for an agent user
-ConditionGroup=agents
+Description=Rootless Docker for dev or an agent user
+ConditionGroup=|agents
+ConditionUser=|dev
 
 [Service]
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -430,17 +477,17 @@ WantedBy=default.target
 UNIT
 systemctl --global enable devbox-agent-docker.service
 cat > /etc/profile.d/devbox-agent-docker.sh <<'PROFILE'
-if id -nG | grep -qw agents; then
+if [ "$(id -un)" = dev ] || id -nG | grep -qw agents; then
   export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
 fi
 PROFILE
-# Agent users' managers may have started (lingering) before the unit existed.
-%{ for a in agents ~}
-for _ in $(seq 1 30); do [ -S /run/user/${a.uid}/bus ] && break; sleep 2; done
-runuser -u ${a.user} -- env XDG_RUNTIME_DIR=/run/user/${a.uid} \
-  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${a.uid}/bus \
+# Their managers may have started (lingering) before the unit existed.
+%{ for u in concat([{ user = "dev", uid = 2000 }], [for a in agents : { user = a.user, uid = a.uid }]) ~}
+for _ in $(seq 1 30); do [ -S /run/user/${u.uid}/bus ] && break; sleep 2; done
+runuser -u ${u.user} -- env XDG_RUNTIME_DIR=/run/user/${u.uid} \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${u.uid}/bus \
   sh -c 'systemctl --user daemon-reload && systemctl --user restart devbox-agent-docker.service' ||
-  echo "devbox: couldn't start ${a.user}'s rootless Docker; see journalctl --user -M ${a.user}@ -u devbox-agent-docker" >&2
+  echo "devbox: couldn't start ${u.user}'s rootless Docker; see journalctl --user -M ${u.user}@ -u devbox-agent-docker" >&2
 %{ endfor ~}
 
 # --- devbox-base: every session's tools (lab-is9) ---------------------------
@@ -546,16 +593,16 @@ as_dev() { runuser -l dev -c "$1"; }
 
 # Claude Code comes from devbox-base, pinned, for dev as for the agents; the
 # copy the native installer put in ~/.local/bin (first on PATH) goes.
-rm -f /home/dev/.local/bin/claude
+as_user dev rm -f /home/dev/.local/bin/claude
 # Agents run devbox-base's Claude Code, pinned like their other tools, so
 # the copies the native installer put in their homes go (from before
 # devbox-base; ~/.local/bin is first on PATH and would win).
 %{ for a in agents ~}
-rm -f ${a.home}/.local/bin/claude
+as_user ${a.user} rm -f ${a.home}/.local/bin/claude
 # Their interactive shell, and an empty ~/.zshenv so zsh's new-user wizard
 # never stops one (devbox-agent copies their ~/.zshrc in).
 usermod --shell ${agent_shell} ${a.user}
-[ -e ${a.home}/.zshenv ] || install -o ${a.user} -g ${a.user} -m 0644 /dev/null ${a.home}/.zshenv
+as_user ${a.user} sh -c 'f=${a.home}/.zshenv; [ -e "$f" ] || [ -L "$f" ] || : > "$f"'
 %{ endfor ~}
 
 # Claude Code's managed settings (every user on the box): a SessionStart hook
@@ -602,24 +649,33 @@ fi
 # and takes the state over: the same tailnet device, signed in once per disk
 # (open the link `scripts/devbox tailnet` shows). Rewritten on every boot so a
 # change here reaches an existing disk; the server restarts only if it changed.
-dropin=/home/dev/.config/systemd/user/rex.service.d/tailscale.conf
+# Written as dev, into dev's own ~/.config: root never writes there.
 if [ -x /home/dev/.local/bin/rex ]; then
-  as_dev 'mkdir -p ~/.config/systemd/user/rex.service.d'
-  cat > "$dropin.new" <<'REXDROPIN'
+  rex_dropin=$(as_user dev bash -c '
+    set -e
+    d=/home/dev/.config/systemd/user/rex.service.d
+    mkdir -p "$d"
+    cat > "$d/tailscale.conf.new"
+    if cmp -s "$d/tailscale.conf.new" "$d/tailscale.conf"; then
+      rm -f "$d/tailscale.conf.new"
+      echo same
+    else
+      mv "$d/tailscale.conf.new" "$d/tailscale.conf"
+      echo changed
+    fi' <<'REXDROPIN'
 [Service]
 ExecStartPre=-/bin/rm -f %h/.local/state/rex/machine-owner
 ExecStart=
 ExecStart=%h/.local/bin/rex server run --log-format text --tailscale --tailscale-hostname devbox
 Restart=always
 REXDROPIN
-  chown dev:dev "$dropin.new"
-  if cmp -s "$dropin.new" "$dropin"; then
-    rm -f "$dropin.new"
-  else
-    mv "$dropin.new" "$dropin"
+  ) || rex_dropin=failed
+  if [ "$rex_dropin" = changed ]; then
     for _ in $(seq 1 30); do [ -S /run/user/2000/bus ] && break; sleep 2; done
     runuser -u dev -- env XDG_RUNTIME_DIR=/run/user/2000 sh -c \
       'systemctl --user daemon-reload && systemctl --user enable rex.service && systemctl --user restart rex.service'
+  elif [ "$rex_dropin" = failed ]; then
+    echo "devbox: couldn't write Rex's tailnet drop-in" >&2
   fi
 fi
 

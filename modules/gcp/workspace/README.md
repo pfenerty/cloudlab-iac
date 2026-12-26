@@ -53,7 +53,7 @@ not during it: the box holds no GitHub credential of yours.
 | Persists (data disk) | Rebuilt with every VM |
 |---|---|
 | `/home` (repos, `~/.claude`, gh/git config, dotfiles) | The OS and its packages (from the devbox image) |
-| Docker images, volumes, build cache (`/data/docker`) | `/nix`: the Nix store (from the devbox image) |
+| Docker images, volumes, build cache (`~/.local/share/docker` for dev and agents; `/data/docker` for devbox-admin's rootful daemon) | `/nix`: the Nix store (from the devbox image) |
 | The Teleport node's identity (`/data/teleport`) | Anything outside `/home` you changed by hand |
 
 `/nix` can't persist: Flox's installer refuses an existing store, and its
@@ -137,10 +137,12 @@ under a new name (`data_disk_name`) and copy the files across. Done once
 
 Every VM runs [`startup.sh.tftpl`](startup.sh.tftpl) on boot. It formats the
 data disk only if it's blank, mounts it, creates the `dev` user (UID 2000,
-`docker` and passwordless `sudo`), then starts the Teleport node and the idle
-timer *before* installing Docker and Flox. If a later step fails, the VM is
-still reachable and still powers itself off. Docker is rootful with
-`br_netfilter` loaded, which Talos-in-Docker dev clusters need.
+no root: see [`dev` isn't root](#dev-isnt-root)) and `devbox-admin`, then
+starts the Teleport node and the idle timer *before* installing Docker and
+Flox. If a later step fails, the VM is still reachable and still powers
+itself off. The rootful Docker daemon, with `br_netfilter` loaded for
+Talos-in-Docker dev clusters, is root's alone; dev and the agents each have a
+rootless one.
 
 ## Claude Code and Rex
 
@@ -175,6 +177,45 @@ documented way to reclaim it. So you sign in once per data disk:
 Sessions over Tailscale don't pass through Teleport, so they aren't in
 Teleport's session recordings. A connected Rex app alone doesn't keep the box
 up; a program running in one of its panes does.
+
+### The tailnet is a second front door
+
+Teleport is the front door to everything else; the tailnet is a second one,
+kept on purpose for Rex on iPhone. It's bounded by what it reaches and by
+the tailnet's own controls:
+
+- **It reaches `dev`, not root.** dev has no root and can't reach the VM's
+  identity ([`dev` isn't root](#dev-isnt-root)), so a session that comes in
+  this way holds your logins on the box, not the box. Root stays behind
+  Teleport and MFA.
+- **Only Rex is on the tailnet.** Rex's Tailscale runs in its own process
+  (userspace), so the box has no tailnet interface or routes: agents, and
+  your other programs, can't reach the tailnet or homelab through it.
+- **Rex lets in only the Tailscale user who owns the device.**
+
+What the tailnet has to hold up itself is set in the Tailscale admin
+console, by hand (lab-ted). Check it after each change to the tailnet
+policy:
+
+1. **Device approval** on (Settings, Device management). A new data disk is
+   a new device: approve it once, after `scripts/devbox tailnet`'s sign-in.
+2. **Key expiry** on for `devbox` and your iPhone (the default, 180 days):
+   don't disable it on either. When it lapses, sign in again with the link
+   `scripts/devbox tailnet` shows.
+3. **Grants.** `devbox` is your device, not tagged (Rex lets in its owner's
+   user, which a tag would take away). Nothing but your own devices should
+   reach it: the shape is a grant from `autogroup:member` to
+   `autogroup:self`, with no broader grant (the default allow-all policy, or
+   one for homelab's tagged devices, such as the operator's proxies or tsidp)
+   whose destination also covers your devices. Rex listens on 443.
+4. **Tailnet Lock**: worth turning on, but check homelab first. With it on,
+   every new node needs a signature from a signing node (your Mac), and the
+   Kubernetes operator adds nodes as it creates proxies, so they'd need
+   pre-signed auth keys. Rex's devbox node needs signing once per data disk
+   (`tailscale lock sign`).
+5. **Configuration audit logs** (Logs, in the admin console) record who
+   changed the policy and approved devices. Look there if `devbox` changes
+   owner or a grant widens.
 
 ## From your Mac
 
@@ -217,6 +258,34 @@ Agent users get none of this: the forwarded sockets sit in dev-only
 directories (`/run/user/2000` for Rex, `/tmp/teleport-*` for SSH, both 0700),
 so no agent can reach your key.
 
+## `dev` isn't root
+
+`dev` has no sudo but to become an agent user (`devbox-agent`) and to run
+`devbox-check`, isn't in the `docker` or `sudo` group, and can't reach the
+metadata server. That token is the VM's Google identity, and the Teleport
+node and every agent identity's bot join with it, so a `dev` that could read
+it, or become root, could act as all of them. So whatever runs as `dev`
+(Claude Code as `dev`, the Rex server and its tailnet path, your dotfiles,
+a package's install script) holds your logins on the box (gh, gcloud,
+claude), not the box and every identity on it.
+
+Root is the `devbox-admin` login, reached only through Teleport's
+`devbox-admin` role, which requires per-session MFA (`teleport/`):
+
+```sh
+scripts/devbox admin            # tsh ssh devbox-admin@devbox, then sudo -i
+```
+
+Use it for what needs root: privileged containers on the rootful daemon
+(`sudo docker ...`), the system journal, `/data/teleport`. Its home is on the
+boot disk and goes with the VM. Your images and volumes from before dev went
+rootless are still in `/data/docker`, the rootful daemon's; remove them from
+there once you don't need them (`sudo docker system prune -a`).
+
+The boot script, which runs as root, writes nothing into a home itself: what
+goes there (`~/.zshenv`, `~/.kube`, Rex's drop-in) is written as the home's
+owner, so a symlink in a home can't turn root's write against the system.
+
 ## Agents run as agent identities, not `dev`
 
 Coding agents get Linux users of their own, one per agent identity
@@ -227,11 +296,11 @@ forwarded ssh-agent), and one identity can't use another's credentials.
 | | `dev` (you) | `agent-<name>` |
 |---|---|---|
 | UID | 2000 | the identity's `uid` (2001-2099; group `agents` is 2100) |
-| sudo | yes | no |
-| Docker | yes (rootful, privileged) | its own rootless daemon: no privileged containers |
-| Other users' homes | `sudo` | no (`/home/*` are 0750) |
-| GCE metadata server (the VM's Google identity) | yes | no: refused by a firewall rule for the `agents` group |
-| Teleport node identity (`/data/teleport`) | `sudo` | no (root only) |
+| sudo | only as an agent user (`devbox-agent`), and `devbox-check` | no |
+| Docker | its own rootless daemon: no privileged containers | its own rootless daemon: no privileged containers |
+| Other users' homes | agents' through `devbox-agent`; else no | no (`/home/*` are 0750) |
+| GCE metadata server (the VM's Google identity) | no: refused by a firewall rule for UID 2000 | no: refused by a firewall rule for the `agents` group |
+| Teleport node identity (`/data/teleport`) | no (root only) | no (root only) |
 | dev's Rex server | yes | no (its socket is dev's alone) |
 
 Each identity gets everything below on its own: its Teleport bot and tbot,
@@ -441,9 +510,10 @@ It can't reach yours or another identity's, and they can't reach it. Its
 containers get the network through slirp4netns, a process of the agent
 user's, so the metadata-server block covers them, and they can't reach
 services on the box's loopback. Privileged containers (Talos-in-Docker,
-`make dev-up`) don't work rootless: run those as yourself, or on a scratch
-VM. Logs: `sudo journalctl _UID=<uid> -u devbox-agent-docker` or, as the agent
-user, `journalctl --user -u devbox-agent-docker`.
+`make dev-up`) don't work rootless: run those as `devbox-admin`, or on a
+scratch VM. Logs: as the user, `journalctl --user -u devbox-agent-docker`, or
+as `devbox-admin`, `sudo journalctl _UID=<uid> -u devbox-agent-docker`. dev's
+daemon is the same unit, run by dev's manager.
 
 `dockerd-rootless.sh` is Docker's own launcher, vendored from the release
 matching Ubuntu's `docker.io` (which ships dockerd but not the launcher).

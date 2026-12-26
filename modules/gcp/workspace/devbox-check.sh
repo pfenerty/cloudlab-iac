@@ -14,8 +14,9 @@
 #   - the tools resolve
 #
 # And for the box: the boot script succeeded, Teleport and every tbot run,
-# the metadata firewall covers the agents group and Nix's build users, and
-# only root is a Nix trusted user. Prints ok / warn / FAIL per check and exits
+# the metadata firewall covers the agents group, Nix's build users and dev,
+# dev isn't root (no root sudo, not in the docker or sudo groups), and only
+# root is a Nix trusted user. Prints ok / warn / FAIL per check and exits
 # 1 on any FAIL. Never prints a credential.
 set -uo pipefail
 
@@ -127,6 +128,25 @@ trap 'rm -f "$results"' EXIT
       out FAIL "metadata firewall misses $label"
     fi
   done
+  if iptables -C OUTPUT -m owner --uid-owner 2000 -d 169.254.169.254 -j REJECT 2>/dev/null &&
+    ip6tables -C OUTPUT -m owner --uid-owner 2000 -d fd20:ce::254 -j REJECT 2>/dev/null; then
+    out ok "metadata firewall covers dev"
+  else
+    out FAIL "metadata firewall misses dev"
+  fi
+  # dev isn't root (lab-w1z): sudo as root for nothing but devbox-check, and
+  # neither group that amounts to root.
+  if sudo -n -l -U dev /usr/bin/true >/dev/null 2>&1; then
+    out FAIL "dev may run any command as root (sudoers)"
+  else
+    out ok "dev has no root sudo"
+  fi
+  groups=" $(id -nG dev 2>/dev/null) "
+  case $groups in
+    *" docker "* | *" sudo "*) out FAIL "dev is in the docker or sudo group:$groups" ;;
+    *) out ok "dev is in neither the docker nor the sudo group" ;;
+  esac
+
   if command -v nix >/dev/null; then
     trusted=$(nix --extra-experimental-features nix-command config show trusted-users 2>/dev/null)
     if [ "$trusted" = root ]; then out ok "Nix trusted-users: root only"
