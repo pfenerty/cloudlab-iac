@@ -432,12 +432,11 @@ if [ -e /etc/systemd/system/devbox-dev-tbot.service ]; then
 fi
 %{ endif ~}
 
-# Each agent user's gcloud and Google SDKs use its identity, and kubectl its
-# kubeconfig; dev's use its own identity, if it has one. gcloud is the snap
-# that Ubuntu's GCE image ships.
+# dev's gcloud and Google SDKs use dev's own identity, if it has one, through
+# its login shells. Agents' don't: theirs are in config files (below).
+%{ if dev_tbot_config != "" ~}
 cat > /etc/profile.d/devbox-agent-gcp.sh <<'PROFILE'
 case "$(id -u)" in
-%{ if dev_tbot_config != "" ~}
   2000)
     # dev: its own identity (devbox-dev@), read-only. Its plans skip the
     # state lock, which it can't write; apply from your Mac.
@@ -446,30 +445,51 @@ case "$(id -u)" in
     export CLOUDSDK_CORE_PROJECT=${project_id}
     export TF_CLI_ARGS_plan=-lock=false
     ;;
-%{ endif ~}
-%{ for a in agents ~}
-  ${a.uid})
-    export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/agent-${a.name}-gcp-credentials.json
-    export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/agent-${a.name}-gcp-credentials.json
-    export CLOUDSDK_CORE_PROJECT=${project_id}
-%{ if a.kubeconfig != "" ~}
-    # Kubernetes through Teleport: tbot keeps it fresh.
-    export KUBECONFIG=${a.kubeconfig}
-%{ endif ~}
-    ;;
-%{ endfor ~}
 esac
 PROFILE
+%{ else ~}
+rm -f /etc/profile.d/devbox-agent-gcp.sh
+%{ endif ~}
 
-# And ~/.kube/config links to the kubeconfig, for shells that aren't login
-# shells and tools that ignore KUBECONFIG. A link, not a copy: tbot replaces
-# the file as it renews it. Made as the agent user: as root, a ~/.kube the
-# agent had pointed elsewhere with a symlink would take root's install -d
-# (and its chown) with it.
+# Each agent user's credentials are in its tools' own config files, which no
+# Flox activation rewrites (lab-9v1.2); devbox-agent-env unsets the variables
+# that would take precedence over them:
+#   - kubectl: ~/.kube/config links to the kubeconfig tbot keeps fresh. A
+#     link, not a copy: tbot replaces the file as it renews it.
+#   - gcloud: credential_file_override and the project, in the default
+#     configuration's properties (other properties are kept).
+#   - the Google SDKs: ~/.config/gcloud/application_default_credentials.json,
+#     where Application Default Credentials look, links to the credential
+#     configuration (workload identity federation; not itself a secret).
+# Made as the agent user: as root, a directory the agent had pointed
+# elsewhere with a symlink would take root's writes (and chown) with it.
 %{ for a in agents ~}
 %{ if a.kubeconfig != "" ~}
 as_user ${a.user} sh -c 'install -d -m 0700 ${a.home}/.kube && ln -sfn ${a.kubeconfig} ${a.home}/.kube/config'
 %{ endif ~}
+as_user ${a.user} python3 - ${a.home} /etc/devbox/agent-${a.name}-gcp-credentials.json ${project_id} <<'GCLOUD_CONFIG' ||
+  echo "devbox: couldn't write ${a.user}'s gcloud config; its gcloud has no identity" >&2
+import configparser, os, sys
+home, creds, project = sys.argv[1:]
+base = os.path.join(home, ".config", "gcloud")
+os.makedirs(os.path.join(base, "configurations"), mode=0o700, exist_ok=True)
+path = os.path.join(base, "configurations", "config_default")
+c = configparser.ConfigParser(interpolation=None)
+c.read(path)
+for section, key, value in (("auth", "credential_file_override", creds), ("core", "project", project)):
+    if not c.has_section(section):
+        c.add_section(section)
+    c.set(section, key, value)
+with open(path + ".new", "w") as f:
+    c.write(f)
+os.replace(path + ".new", path)
+with open(os.path.join(base, "active_config"), "w") as f:
+    f.write("default")
+adc = os.path.join(base, "application_default_credentials.json")
+if os.path.lexists(adc):
+    os.remove(adc)
+os.symlink(creds, adc)
+GCLOUD_CONFIG
 %{ endfor ~}
 
 # --- Docker -----------------------------------------------------------------
@@ -906,8 +926,10 @@ printf '%s\n' "$token"
 TOKEN
 cat > /usr/local/lib/devbox-agent/bin/git-credential-devbox-github <<'HELPER'
 #!/bin/bash
-# git credential helper: an installation token for github.com/OWNER/REPO
+# git credential helper: an installation token for github.com/OWNER/REPO, for
+# agent users only (it's in /etc/gitconfig, so everyone's git asks it).
 [ "$${1:-}" = get ] || exit 0
+id -nG | grep -qw agents || exit 0
 host="" path=""
 while IFS='=' read -r k v && [ -n "$k" ]; do
   case $k in host) host=$v ;; path) path=$v ;; esac
@@ -953,8 +975,9 @@ done
 exec "$real" "$@"
 GH
 chmod 0755 /usr/local/lib/devbox-agent/bin/*
-# First on PATH, moved there if something (a Flox activation) put other
-# directories in front; devbox-agent-env sources this again for that reason.
+# The gh wrapper (GH_TOKEN is the one credential gh takes only from the
+# environment) first on PATH, moved there if something (a Flox activation)
+# put other directories in front; devbox-agent-env does the same after one.
 cat > /etc/profile.d/devbox-agent-github.sh <<'PROFILE'
 if id -nG | grep -qw agents; then
   devbox_d=/usr/local/lib/devbox-agent/bin
@@ -972,9 +995,19 @@ if id -nG | grep -qw agents; then
   unset devbox_d devbox_p devbox_ifs devbox_x
 fi
 PROFILE
-# Agent users' git: HTTPS through the helper, ssh remotes rewritten to HTTPS.
-# Their commits are the App's bot's: APP-SLUG[bot] and its noreply address
-# (the bot's user ID is public).
+# git's credential helper for github.com is set system-wide by absolute path
+# (/etc/gitconfig), so neither PATH nor a user's ~/.gitconfig decides it
+# (lab-9v1.2). It answers only for agent users, as their own identity (by
+# uid); for anyone else (dev) it says nothing, and git asks their own
+# helpers. useHttpPath gives it the repo, to choose the policy.
+git config --system --unset-all credential.https://github.com.helper || true
+git config --system --add credential.https://github.com.helper \
+  /usr/local/lib/devbox-agent/bin/git-credential-devbox-github
+git config --system credential.https://github.com.useHttpPath true
+# Agent users' git: ssh remotes rewritten to HTTPS, which goes through the
+# helper. Their commits are the App's bot's: APP-SLUG[bot] and its noreply
+# address (the bot's user ID is public). The helper lines that were in their
+# ~/.gitconfig before go (the empty one would reset the system's).
 bot="${github_app_slug}[bot]"
 bot_id=$(curl -fsS --retry 5 "https://api.github.com/users/${github_app_slug}%5Bbot%5D" | jq -er .id) || bot_id=""
 [ -n "$bot_id" ] || echo "devbox: couldn't look up $bot's user ID; agents' git has no author" >&2
@@ -982,10 +1015,7 @@ bot_id=$(curl -fsS --retry 5 "https://api.github.com/users/${github_app_slug}%5B
 runuser -u ${a.user} -- env BOT="$bot" BOT_ID="$bot_id" bash -c '
   set -e
   git config --global --unset-all credential.https://github.com.helper || true
-  git config --global --add credential.https://github.com.helper ""
-  git config --global --add credential.https://github.com.helper \
-    /usr/local/lib/devbox-agent/bin/git-credential-devbox-github
-  git config --global credential.https://github.com.useHttpPath true
+  git config --global --unset-all credential.https://github.com.useHttpPath || true
   git config --global --unset-all url.https://github.com/.insteadOf || true
   git config --global --add url.https://github.com/.insteadOf git@github.com:
   git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
@@ -997,6 +1027,8 @@ runuser -u ${a.user} -- env BOT="$bot" BOT_ID="$bot_id" bash -c '
 %{ endfor ~}
 %{ else ~}
 rm -f /usr/local/bin/devbox-github-token /etc/profile.d/devbox-agent-github.sh
+git config --system --unset-all credential.https://github.com.helper || true
+git config --system --unset-all credential.https://github.com.useHttpPath || true
 rm -f /usr/local/lib/devbox-agent/bin/devbox-github-token /usr/local/lib/devbox-agent/bin/git-credential-devbox-github /usr/local/lib/devbox-agent/bin/gh
 %{ endif ~}
 

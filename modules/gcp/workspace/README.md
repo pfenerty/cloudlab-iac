@@ -468,11 +468,20 @@ in place on every boot.
 | Teleport | bot `devbox-agent-<name>` | Its own tbot (root, `devbox-agent-<name>-tbot`) joins with the VM's GCP identity. Its role can only fetch its workload identity, plus its Kubernetes roles: no logins or nodes |
 | Google Cloud | `devbox-agent-<name>@` | tbot keeps a JWT-SVID (`spiffe://teleport.pfenerty.dev/devbox/agent/<name>`) in `/run/devbox-agent-<name>/creds`, readable by `agent-<name>` alone. gcloud exchanges it through workload identity federation (`modules/gcp/agent-identity`) |
 | GitHub | the GitHub App's bot (`APP-SLUG[bot]`), limited to the identity's trust policy | 1-hour installation tokens from Octo STS for its JWT-SVID. See [GitHub for agents](#github-for-agents) |
-| Kubernetes | `agent_kubernetes_base` (every identity: `teleport:devagent` on homelab) plus the identity's own `kubernetes` groups | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; its login shells export `KUBECONFIG`, and `~/.kube/config` links to it. See [Kubernetes for agents](#kubernetes-for-agents) |
+| Kubernetes | `agent_kubernetes_base` (every identity: `teleport:devagent` on homelab) plus the identity's own `kubernetes` groups | tbot keeps a kubeconfig in `/run/devbox-agent-<name>/kube`, readable by `agent-<name>` alone; `~/.kube/config` links to it. See [Kubernetes for agents](#kubernetes-for-agents) |
 | Anthropic | you (default), or the Console's `agents` workspace | See below |
 
-As an agent user, gcloud and the Google SDKs pick the identity up from
-`/etc/profile.d/devbox-agent-gcp.sh`. Nothing long-lived is on the box: the
+As an agent user, every tool finds its credentials in its own config file,
+not in PATH or the environment, so a repo's Flox environment can't redirect
+them (lab-9v1.2): git's credential helper is set by absolute path in
+`/etc/gitconfig`, gcloud's `credential_file_override` and project are in
+`~/.config/gcloud/configurations/config_default`, the Google SDKs find the
+credential configuration as Application Default Credentials
+(`~/.config/gcloud/application_default_credentials.json`, a link), and
+kubectl uses `~/.kube/config`. Boot writes them. `devbox-agent`, after
+activating a repo's environment, unsets any variable that would override
+them (`devbox-agent-env`, which also puts the gh wrapper back first on PATH:
+gh takes its token only from `GH_TOKEN`). Nothing long-lived is on the box: the
 JWT lasts an hour, and tbot renews it. Each tbot's own identity, in
 `/var/lib/devbox-agent-<name>-tbot`, is root's alone. Separate bots keep the
 identities apart in Teleport too: each holds only its own roles, and the
@@ -582,7 +591,9 @@ or token that outlives an hour:
   anything else asks for `<name>`. A grant the App itself lacks fails at the
   exchange, so the App's permissions are the ceiling.
 - Agent users' git uses it through a credential helper, by the repo's
-  OWNER/REPO. `git@github.com:` remotes are rewritten to HTTPS.
+  OWNER/REPO. The helper is in `/etc/gitconfig` and answers only agent users
+  (dev's git falls through to dev's own helpers). `git@github.com:` remotes
+  are rewritten to HTTPS.
 - Their `gh` is a wrapper that does the same for the checkout's `origin`, or
   `default_owner` outside one. Commands that name another owner's repo
   (`gh -R other/repo`) get the wrong owner's token.
