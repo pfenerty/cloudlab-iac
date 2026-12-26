@@ -46,6 +46,12 @@ agent_identity = {
       credential_config = "{\"type\":\"external_account\"}"
     }
   }
+  dev = {
+    spiffe_path           = "/devbox/dev"
+    jwt_path              = "/run/devbox-dev/creds/jwt_svid"
+    credential_config     = "{\"type\":\"external_account\"}"
+    service_account_email = "devbox-dev@example-project.iam.gserviceaccount.com"
+  }
   claude_oauth_token_secret = "projects/example-project/secrets/claude-oauth-token"
 }
 

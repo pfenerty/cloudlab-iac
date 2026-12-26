@@ -33,6 +33,20 @@ variable "spiffe_prefix" {
   }
 }
 
+variable "dev" {
+  type = object({
+    account_id  = optional(string, "devbox-dev")
+    spiffe_path = optional(string, "/devbox/dev")
+    jwt_path    = optional(string, "/run/devbox-dev/creds/jwt_svid")
+  })
+  default     = null
+  description = "The person on the workspace (its dev user), as an identity of its own: a service account impersonable only by this SPIFFE ID, with the same pool and no key. null for none. Grant it access through the dev output's service_account_member."
+  validation {
+    condition     = var.dev == null || startswith(try(var.dev.spiffe_path, "/"), "/")
+    error_message = "dev.spiffe_path must start with /."
+  }
+}
+
 variable "pool_id" {
   type        = string
   default     = "teleport"

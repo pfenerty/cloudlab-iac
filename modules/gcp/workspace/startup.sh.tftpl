@@ -390,10 +390,63 @@ systemctl enable devbox-agent-${a.name}-tbot
 systemctl restart devbox-agent-${a.name}-tbot
 %{ endfor ~}
 
+# --- dev's identity: tbot ---------------------------------------------------
+# The same for you (agent_identity.dev): a tbot as root, as its own bot,
+# keeping a JWT-SVID in /run/devbox-dev/creds readable by dev alone. Google
+# exchanges it for devbox-dev@, which has read access (no apply: that's from
+# your Mac). It replaces a gcloud login on the data disk.
+%{ if dev_tbot_config != "" ~}
+cat > /etc/tbot-dev.yaml <<'TBOT_CONFIG'
+${dev_tbot_config}
+TBOT_CONFIG
+cat > /etc/devbox/dev-gcp-credentials.json <<'GCP_CREDENTIALS'
+${dev_credential_config}
+GCP_CREDENTIALS
+chmod 0644 /etc/devbox/dev-gcp-credentials.json
+cat > /etc/systemd/system/devbox-dev-tbot.service <<'UNIT'
+[Unit]
+Description=Teleport Machine ID: short-lived credentials for dev
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/tbot start -c /etc/tbot-dev.yaml
+RuntimeDirectory=devbox-dev
+StateDirectory=devbox-dev-tbot
+StateDirectoryMode=0700
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable devbox-dev-tbot
+systemctl restart devbox-dev-tbot
+%{ else ~}
+if [ -e /etc/systemd/system/devbox-dev-tbot.service ]; then
+  systemctl disable --now devbox-dev-tbot || true
+  rm -f /etc/systemd/system/devbox-dev-tbot.service /etc/tbot-dev.yaml /etc/devbox/dev-gcp-credentials.json
+  systemctl daemon-reload
+fi
+%{ endif ~}
+
 # Each agent user's gcloud and Google SDKs use its identity, and kubectl its
-# kubeconfig. gcloud is the snap that Ubuntu's GCE image ships.
+# kubeconfig; dev's use its own identity, if it has one. gcloud is the snap
+# that Ubuntu's GCE image ships.
 cat > /etc/profile.d/devbox-agent-gcp.sh <<'PROFILE'
 case "$(id -u)" in
+%{ if dev_tbot_config != "" ~}
+  2000)
+    # dev: its own identity (devbox-dev@), read-only. Its plans skip the
+    # state lock, which it can't write; apply from your Mac.
+    export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/dev-gcp-credentials.json
+    export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/etc/devbox/dev-gcp-credentials.json
+    export CLOUDSDK_CORE_PROJECT=${project_id}
+    export TF_CLI_ARGS_plan=-lock=false
+    ;;
+%{ endif ~}
 %{ for a in agents ~}
   ${a.uid})
     export GOOGLE_APPLICATION_CREDENTIALS=/etc/devbox/agent-${a.name}-gcp-credentials.json

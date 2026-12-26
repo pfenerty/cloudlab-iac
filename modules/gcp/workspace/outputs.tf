@@ -1,5 +1,5 @@
 output "teleport" {
-  description = "What the Teleport root (teleport/) needs to create this workspace's Teleport resources: the VM's GCP identity, which its node and agent join tokens admit, the names this module's boot config uses, and each agent identity's bot, SPIFFE path and Kubernetes clusters. Not secret."
+  description = "What the Teleport root (teleport/) needs to create this workspace's Teleport resources: the VM's GCP identity, which its node and agent join tokens admit, the names this module's boot config uses, each agent identity's bot, SPIFFE path and Kubernetes clusters, and dev's bot. Not secret."
   value = {
     project_id      = var.project_id
     zone            = local.zone
@@ -15,6 +15,13 @@ output "teleport" {
         spiffe_path = a.spiffe_path
         kubernetes  = a.kubernetes
       }
+    }
+    # The person's identity (dev), or null: a bot like an agent's, with only
+    # its workload identity.
+    dev = local.dev_identity == null ? null : {
+      bot_name    = local.dev_identity.bot_name
+      token_name  = local.dev_identity.token_name
+      spiffe_path = local.dev_identity.spiffe_path
     }
   }
 }

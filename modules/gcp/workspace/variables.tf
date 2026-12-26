@@ -225,6 +225,14 @@ variable "agent_identity" {
       # Named in the identity's access summary.
       service_account_email = optional(string)
     }))
+    # The person's own identity (the dev user), the same way, or null: dev
+    # then has no Google credential but its own gcloud login.
+    dev = optional(object({
+      spiffe_path           = string
+      jwt_path              = string
+      credential_config     = string
+      service_account_email = optional(string)
+    }))
     # Secret Manager secrets with the agents' Claude credentials: the Console
     # agents workspace's API key, and a `claude setup-token` token for your
     # subscription. agent_claude_auth picks the one in use.

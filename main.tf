@@ -236,6 +236,8 @@ module "agent_identity" {
   project_id            = local.project_id
   teleport_cluster_name = module.teleport.cluster_name
   identities            = keys(local.agent_identities)
+  # You on the workspace (the dev user): devbox-dev@, granted below.
+  dev = {}
 
   # Each identity runs Claude Code, so each reads the credential in use
   # (agent_claude_auth), and none the other.
@@ -249,6 +251,29 @@ module "agent_identity" {
       readers     = local.agent_claude_auth == "subscription" ? keys(local.agent_identities) : []
     }
   }
+}
+
+# What you can do from the workspace, as devbox-dev@ (lab-dfq): read the
+# project and this root's state, enough for `tofu plan` (with -lock=false,
+# which the workspace sets for dev) and gcloud's read commands. No writes:
+# apply from your Mac, so a credential taken from the box changes nothing.
+# Viewer doesn't include Secret Manager values; the state does hold the
+# secrets Terraform knows, as it does for anyone who can plan.
+locals {
+  state_bucket = "pfenerty-cloudlab-tfstate"
+}
+
+resource "google_project_iam_member" "dev_viewer" {
+  # checkov:skip=CKV_GCP_117:Read-only across every service this root manages, for tofu plan; Viewer excludes secret values
+  project = local.project_id
+  role    = "roles/viewer"
+  member  = module.agent_identity.dev.service_account_member
+}
+
+resource "google_storage_bucket_iam_member" "dev_state" {
+  bucket = local.state_bucket
+  role   = "roles/storage.objectViewer"
+  member = module.agent_identity.dev.service_account_member
 }
 
 # GitHub tokens for Teleport-issued identities: Octo STS checks a JWT-SVID

@@ -129,6 +129,22 @@ locals {
     github_app_slug           = try(var.agent_github.app_slug, "")
     github_sts_url            = try(var.agent_github.sts_url, "")
     github_default_owner      = try(var.agent_github.default_owner, "")
+    # dev's identity, or nothing (dev_tbot_config empty).
+    dev_credential_config = try(var.agent_identity.dev.credential_config, "")
+    dev_tbot_config = local.dev_identity == null ? "" : templatefile("${path.module}/tbot.yaml.tftpl", {
+      identity          = "dev"
+      user              = "dev"
+      state_dir         = "/var/lib/devbox-dev-tbot"
+      proxy_addr        = var.teleport_proxy_addr
+      token_name        = local.dev_identity.token_name
+      workload_identity = local.dev_identity.bot_name
+      jwt_audience      = var.agent_identity.jwt_audience
+      jwt_dir           = dirname(local.dev_identity.jwt_path)
+      github_audience   = ""
+      github_dir        = ""
+      kube_clusters     = []
+      kube_dir          = ""
+    })
     # Each agent identity's user, its credentials' paths, and its tbot.
     agents = [
       for name, a in local.agents : merge(a, {
@@ -146,6 +162,7 @@ locals {
         tbot_config = templatefile("${path.module}/tbot.yaml.tftpl", {
           identity          = name
           user              = a.user
+          state_dir         = "/var/lib/devbox-agent-${name}-tbot"
           proxy_addr        = var.teleport_proxy_addr
           token_name        = a.token_name
           workload_identity = a.bot_name
