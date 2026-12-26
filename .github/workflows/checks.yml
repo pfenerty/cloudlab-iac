@@ -1,0 +1,106 @@
+# The quality gates (AGENTS.md, CONTRIBUTING.md) on every pull request:
+# formatting, validation of every module, example and root, tflint, checkov,
+# the generated module docs, and shellcheck on the scripts and on the boot
+# script rendered with sample values (scripts/check-boot-script). The
+# humans-merge ruleset (github.tf) requires the `checks` job on main.
+#
+# Read-only and secret-free: it runs on agents' PRs, and nothing here may
+# reach Google Cloud, Teleport or GitHub as anyone. Actions are pinned by SHA.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.tf-plugin-cache
+  TF_IN_AUTOMATION: "1"
+  # Tool versions, bumped by hand (Renovate bumps the actions' SHAs).
+  # terraform-docs stays at the version the committed tables were made with
+  # (newer ones change the table style). The
+  # checksum is of terraform-docs' linux-amd64 tarball: change both together.
+  TERRAFORM_DOCS_VERSION: v0.20.0
+  TERRAFORM_DOCS_SHA256: 34ae01772412bb11474e6718ea62113e38ff5964ee570a98c69fafe3a6dff286
+  CHECKOV_VERSION: 3.4.17
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.9
+          tofu_wrapper: false
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+
+      - name: Install terraform-docs and checkov
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR" "$RUNNER_TEMP/bin"
+          tarball="terraform-docs-${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/terraform-docs/terraform-docs/releases/download/${TERRAFORM_DOCS_VERSION}/$tarball"
+          echo "${TERRAFORM_DOCS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/bin" terraform-docs
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          pipx install "checkov==${CHECKOV_VERSION}"
+
+      - name: tofu fmt
+        run: tofu fmt -recursive -check -diff
+
+      - name: tofu validate (every module, example and root)
+        run: |
+          status=0
+          while read -r dir; do
+            echo "::group::$dir"
+            if ! (cd "$dir" && tofu init -backend=false -input=false -no-color >/dev/null && tofu validate -no-color); then
+              echo "::error::tofu validate failed in $dir"
+              status=1
+            fi
+            echo "::endgroup::"
+          done < <(git ls-files '*.tf' | xargs -n1 dirname | sort -u)
+          exit "$status"
+
+      - name: tflint
+        run: tflint --recursive --minimum-failure-severity=warning
+
+      - name: checkov
+        run: checkov -d . --config-file .checkov.yaml --framework terraform --quiet --compact
+
+      - name: terraform-docs up to date
+        run: |
+          status=0
+          while read -r readme; do
+            dir="$(dirname "$readme")"
+            if ! terraform-docs -c .terraform-docs.yml --output-check "$dir"; then
+              echo "::error file=$readme::generated docs are stale: run terraform-docs -c .terraform-docs.yml $dir"
+              status=1
+            fi
+          done < <(git grep -l 'BEGIN_TF_DOCS' -- '*README.md')
+          exit "$status"
+
+      - name: shellcheck (scripts)
+        # dockerd-rootless.sh is vendored unchanged from moby.
+        run: |
+          git ls-files scripts 'modules/gcp/workspace/*.sh' \
+            | grep -v '^modules/gcp/workspace/dockerd-rootless\.sh$' \
+            | xargs shellcheck --severity=warning
+
+      - name: shellcheck (rendered boot script)
+        run: scripts/check-boot-script

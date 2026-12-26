@@ -1,6 +1,7 @@
 # Everything worth keeping: /home (checkouts, ~/.claude, credentials),
 # Docker's images and volumes, and the Teleport node's identity. The VM formats it on first use and mounts it at /data.
 resource "google_compute_disk" "data" {
+  # checkov:skip=CKV_GCP_37:CSEK means supplying the key on every attach, from a laptop scripts/devbox runs on; Google-managed encryption at rest instead
   project = var.project_id
   name    = coalesce(var.data_disk_name, "${var.name}-data")
   zone    = local.zone

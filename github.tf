@@ -8,7 +8,8 @@
 # names only you. Apps can't be code owners, so only your personal account's
 # approval counts: the App can't approve Renovate's PRs, or merge its own.
 # Agents request your review when they open a PR (the devbox's gh wrapper
-# adds it). A push after your approval needs approving again.
+# adds it). A push after your approval needs approving again. Repositories
+# with CI also require its checks to pass (required_checks).
 #
 # GitHub never lets you approve your own PR, so your PRs, and those of tokens
 # that act as you (Renovate, apko-cicd's update job), merge through the admin
@@ -44,6 +45,14 @@ locals {
     "talos-aws-gitops",
     "terraform-vault",
   ])
+
+  # Status checks a PR into the default branch must pass, per repository in
+  # agent_guarded_repos: the job names of its pull_request workflows. Only
+  # GitHub Actions (app 15368) can report them, so a commit status posted by
+  # anything else doesn't count.
+  required_checks = {
+    "cloudlab-iac" = ["checks"] # .github/workflows/checks.yml
+  }
 }
 
 # Octo STS's policy repository (modules/gcp/octo-sts): who may get which
@@ -116,6 +125,20 @@ resource "github_repository_ruleset" "humans_merge" {
       require_last_push_approval        = true
       dismiss_stale_reviews_on_push     = true
       required_review_thread_resolution = false
+    }
+
+    dynamic "required_status_checks" {
+      for_each = length(lookup(local.required_checks, each.key, [])) > 0 ? [local.required_checks[each.key]] : []
+      content {
+        strict_required_status_checks_policy = false
+        dynamic "required_check" {
+          for_each = required_status_checks.value
+          content {
+            context        = required_check.value
+            integration_id = 15368
+          }
+        }
+      }
     }
   }
 }

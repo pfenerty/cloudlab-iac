@@ -14,6 +14,7 @@ resource "google_firestore_database" "this" {
 }
 
 resource "google_storage_bucket" "sessions" {
+  # checkov:skip=CKV_GCP_62:Only Teleport's service account reads and writes it; access logs would be another bucket to pay for
   project  = var.project_id
   name     = local.sessions_bucket
   location = var.region

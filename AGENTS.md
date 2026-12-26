@@ -42,6 +42,7 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
 | `scripts/devbox` | Mac side of the workspace: up (`--repo`), repo, down, status, ssh, check, snapshot, tailnet |
 | `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
+| `scripts/check-boot-script` | Renders the boot script with sample inputs and shellchecks it (CI) |
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |
 | `docs/hardening.md` | STIG/CIS accounting |
@@ -49,17 +50,26 @@ apply and show the plan. Applies change real infrastructure.
 ## Quality gates
 
 `flox activate` provides `tofu`, `talosctl`, `awscli2` and `kubescape`, plus
-`bd` from `~/code/common`. Before pushing:
+`bd` from `~/code/common`. tflint, checkov, terraform-docs and shellcheck
+aren't in it yet. `.github/workflows/checks.yml` runs every gate on each PR,
+and the humans-merge ruleset (`github.tf`, `required_checks`) requires its
+`checks` job on main. Before pushing:
 
 ```sh
 tofu fmt -recursive -check
-tofu init -backend=false && tofu validate   # in each module and example
-tofu init -backend-config=backend.hcl && tofu validate   # the root
+tofu init -backend=false && tofu validate   # in each module, example and root
 pre-commit run --all-files   # tflint, terraform-docs, checkov (see CONTRIBUTING.md)
+shellcheck --severity=warning scripts/* modules/gcp/workspace/*.sh   # not dockerd-rootless.sh (vendored)
+scripts/check-boot-script    # renders startup.sh.tftpl with sample inputs, then shellcheck
 ```
 
-Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs, never
-edited by hand.
+Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs v0.20.0
+(newer versions change the table style), never edited by hand. A checkov
+finding is fixed or skipped inline (`# checkov:skip=ID:reason`) on the resource.
+`scripts/check-boot-script` needs the boot script's inputs to be the module's
+variables only (`local.startup_script`), and covers the template's branches
+through `modules/gcp/workspace/tests/boot-script.tfvars`: when the template
+gains an input, add a sample value there.
 
 The devbox image is built without Packer: `scripts/devbox-image` runs
 `devbox-image-build.sh` as a throwaway VM's startup script and images its

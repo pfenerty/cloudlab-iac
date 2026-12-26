@@ -10,10 +10,6 @@
 # can't touch the devbox, its data disk, or anything else here. The build VM
 # itself runs with no service account.
 
-data "google_project" "this" {
-  project_id = var.project_id
-}
-
 locals {
   workflow_ref = "${var.github_repository}/${var.github_workflow}@refs/heads/${var.github_branch}"
 }
@@ -27,6 +23,7 @@ resource "google_iam_workload_identity_pool" "github" {
 }
 
 resource "google_iam_workload_identity_pool_provider" "devbox_image" {
+  # checkov:skip=CKV_GCP_125:The condition pins the repository by ID (stronger than by name), the branch and the workflow file; checkov looks only for assertion.repository
   project                            = var.project_id
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "devbox-image"

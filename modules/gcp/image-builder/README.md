@@ -12,4 +12,50 @@ service account.
 See [`../workspace/README.md`](../workspace/README.md#the-image).
 
 <!-- BEGIN_TF_DOCS -->
+## Requirements
+
+| Name | Version |
+|------|---------|
+| terraform | >= 1.9 |
+| google | ~> 7.0 |
+
+## Providers
+
+| Name | Version |
+|------|---------|
+| google | ~> 7.0 |
+
+## Modules
+
+No modules.
+
+## Resources
+
+| Name | Type |
+|------|------|
+| [google_iam_workload_identity_pool.github](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/iam_workload_identity_pool) | resource |
+| [google_iam_workload_identity_pool_provider.devbox_image](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/iam_workload_identity_pool_provider) | resource |
+| [google_project_iam_custom_role.builder](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_custom_role) | resource |
+| [google_project_iam_member.builder](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_service_account.builder](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
+| [google_service_account_iam_member.workflow](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+|------|-------------|------|---------|:--------:|
+| github\_branch | The only branch whose runs of the workflow are trusted. | `string` | `"main"` | no |
+| github\_repository | OWNER/REPO whose workflow builds the images. | `string` | n/a | yes |
+| github\_repository\_id | That repository's numeric ID: names can be reused after a rename or deletion, IDs can't. | `number` | n/a | yes |
+| github\_workflow | The workflow file allowed to act as the builder, and only from the default branch. | `string` | `".github/workflows/devbox-image.yml"` | no |
+| name\_prefix | The builder may create and delete only instances, disks and images whose names start with this (scripts/devbox-image names them so). | `string` | `"devbox-image-"` | no |
+| pool\_id | Workload Identity pool ID for GitHub Actions. A deleted pool blocks its ID for 30 days. | `string` | `"github-actions"` | no |
+| project\_id | The project the images, and the throwaway build VMs, live in. | `string` | n/a | yes |
+
+## Outputs
+
+| Name | Description |
+|------|-------------|
+| service\_account | The builder service account's email. |
+| workload\_identity\_provider | The provider's full name, for google-github-actions/auth's workload\_identity\_provider. |
 <!-- END_TF_DOCS -->

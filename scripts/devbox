@@ -140,7 +140,8 @@ status() {
 }
 
 snapshot() {
-  local snap="$DATA_DISK-manual-$(date +%Y%m%d-%H%M%S)"
+  local snap
+  snap="$DATA_DISK-manual-$(date +%Y%m%d-%H%M%S)"
   gc compute disks snapshot "$DATA_DISK" --zone "$ZONE" --snapshot-names="$snap" >/dev/null
   echo "Snapshot $snap created."
 }
