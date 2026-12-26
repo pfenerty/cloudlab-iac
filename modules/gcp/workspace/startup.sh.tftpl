@@ -585,10 +585,9 @@ runuser -u dev -- bash -c '
 
 # --- dev's own tools: Rex ---------------------------------------------------
 # Installed as dev into ~/.local, which is on the data disk, so it installs
-# once per data disk and later boots skip it; `devbox` reruns Rex's installer
-# when asked. (Claude Code comes from devbox-base.) Last in this script,
-# because a failure here mustn't cost the VM its Teleport node or its idle
-# timer.
+# once per data disk and per pinned version, and later boots skip it. (Claude
+# Code comes from devbox-base.) Last in this script, because a failure here
+# mustn't cost the VM its Teleport node or its idle timer.
 as_dev() { runuser -l dev -c "$1"; }
 
 # Claude Code comes from devbox-base, pinned, for dev as for the agents; the
@@ -631,11 +630,38 @@ cat > /etc/claude-code/managed-settings.json <<'MANAGED_SETTINGS'
 MANAGED_SETTINGS
 chmod 0644 /etc/claude-code/managed-settings.json
 
-# Rex for dev only (--user): ~/.local/bin/rex. Then `rex server install` sets
-# up dev's Rex service, which lingering (above) starts at boot. Its units are
-# in ~/.config, also on the data disk, so they survive.
-if [ ! -x /home/dev/.local/bin/rex ]; then
-  as_dev 'curl -fsSL --retry 10 --retry-all-errors https://pkgs.superlogical.com/rex/install.sh | sh -s -- --user'
+# Rex for dev only: ~/.local/bin/rex, what Rex's installer does with --user,
+# without running the installer. The release's archive (the rex binary alone)
+# is pinned to a version and checked against its SHA-256 here, from the
+# stable channel's listing (https://blob.superlogical.com/api/releases/rex/stable);
+# a mismatch skips Rex. scripts/update-pins bumps it. Then `rex server
+# install` sets up dev's Rex service, which lingering (above) starts at boot.
+# Its units are in ~/.config, also on the data disk, so they survive.
+rex_version=1.0.1
+rex_commit=fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0
+case $(uname -m) in
+  aarch64) rex_arch=arm64 rex_sha256=8668f9a895c444e18c6df83094e290cdb920c5ae7cbc92eb4d3e12fc10d05cea ;;
+  x86_64) rex_arch=amd64 rex_sha256=5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac ;;
+  *) rex_arch="" rex_sha256="" ;;
+esac
+rex_marker=/home/dev/.local/share/devbox/rex-version
+if [ -n "$rex_arch" ] && { [ ! -x /home/dev/.local/bin/rex ] || [ "$(cat "$rex_marker" 2>/dev/null)" != "$rex_version" ]; }; then
+  rex_tmp=$(mktemp -d)
+  chmod 0755 "$rex_tmp"
+  if curl -fsSL --retry 10 --retry-all-errors -o "$rex_tmp/rex.tar.gz" \
+    "https://blob.superlogical.com/download/rex/stable/$rex_commit/rex-linux-$rex_arch.tar.gz" &&
+    echo "$rex_sha256  $rex_tmp/rex.tar.gz" | sha256sum -c --quiet - &&
+    tar -xzf "$rex_tmp/rex.tar.gz" -C "$rex_tmp" --no-same-owner rex; then
+    chmod 0755 "$rex_tmp/rex"
+    as_user dev install -D -m 0755 "$rex_tmp/rex" /home/dev/.local/bin/rex
+    as_user dev ln -sfn rex /home/dev/.local/bin/rex-open
+    as_dev '/home/dev/.local/bin/rex server install' || echo "devbox: rex server install failed" >&2
+    as_user dev install -d /home/dev/.local/share/devbox
+    as_user dev sh -c 'echo "$1" >"$2"' - "$rex_version" "$rex_marker"
+  else
+    echo "devbox: Rex $rex_version didn't download or doesn't match its pinned checksum; skipped" >&2
+  fi
+  rm -rf "$rex_tmp"
 fi
 
 # Rex joins the tailnet as device "devbox" with its built-in Tailscale, so Rex

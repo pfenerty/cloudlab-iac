@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Bumps the pinned downloads of the devbox's boot script and image build to
+# what upstream serves now, and rewrites their checksums:
+#   Flox          modules/gcp/workspace/devbox-packages.sh (newest stable .debs)
+#   Teleport key  modules/gcp/workspace/devbox-packages.sh (apt signing key)
+#   Rex           modules/gcp/workspace/startup.sh.tftpl  (stable channel)
+# Renovate can't: Flox publishes no checksums, so these are of the files as
+# this run fetches them. Review the diff (a changed Teleport key is printed
+# with its fingerprint: check it against Teleport's docs) before committing.
+#
+# Usage: scripts/update-pins
+set -euo pipefail
+
+ws="$(cd "$(dirname "$0")/../modules/gcp/workspace" && pwd)"
+pkgs="$ws/devbox-packages.sh"
+boot="$ws/startup.sh.tftpl"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+get() { curl -fsSL --retry 5 -o "$2" "$1"; }
+# set FILE NAME VALUE: rewrite the shell assignment NAME=... in FILE.
+set_var() {
+  sed -i.bak -E "s|^([[:space:]]*)$2=[^ ]*|\\1$2=$3|" "$1" && rm -f "$1.bak"
+  grep -q "$2=$3" "$1" || { echo "update-pins: no $2= in $1" >&2; exit 1; }
+}
+
+# Flox
+flox=$(curl -fsSL https://downloads.flox.dev/by-env/stable/LATEST_VERSION | tr -d '[:space:]')
+for arch in aarch64 x86_64; do
+  get "https://downloads.flox.dev/by-env/stable/deb/flox-$flox.$arch-linux.deb" "$tmp/flox-$arch.deb"
+  set_var "$pkgs" "flox_sha256_$arch" "$(sha "$tmp/flox-$arch.deb")"
+done
+set_var "$pkgs" flox_version "$flox"
+echo "Flox $flox"
+
+# Teleport's apt key
+get https://apt.releases.teleport.dev/gpg "$tmp/teleport.asc"
+key=$(sha "$tmp/teleport.asc")
+if ! grep -q "teleport_key_sha256=$key" "$pkgs"; then
+  echo "Teleport's apt key changed. Its fingerprints (check them before committing):"
+  gpg --show-keys --with-colons "$tmp/teleport.asc" 2>/dev/null | awk -F: '$1 == "fpr" { print "  " $10 }'
+fi
+set_var "$pkgs" teleport_key_sha256 "$key"
+
+# Rex: the stable channel's listing carries each archive's SHA-256.
+get https://blob.superlogical.com/api/releases/rex/stable "$tmp/rex.json"
+rex=$(jq -er .version "$tmp/rex.json")
+commit=$(jq -er .commit "$tmp/rex.json")
+set_var "$boot" rex_version "$rex"
+set_var "$boot" rex_commit "$commit"
+for arch in arm64 amd64; do
+  sum=$(jq -er --arg f "rex-linux-$arch.tar.gz" '.artifacts[] | select(.filename == $f) | .sha256' "$tmp/rex.json")
+  url=$(jq -er --arg f "rex-linux-$arch.tar.gz" '.artifacts[] | select(.filename == $f) | .downloadUrl' "$tmp/rex.json")
+  [ "$url" = "https://blob.superlogical.com/download/rex/stable/$commit/rex-linux-$arch.tar.gz" ] ||
+    { echo "update-pins: Rex's download URL changed shape: $url (update startup.sh.tftpl)" >&2; exit 1; }
+  # Checked here too, so the listing and the archive agree.
+  get "$url" "$tmp/rex-$arch.tar.gz"
+  [ "$(sha "$tmp/rex-$arch.tar.gz")" = "$sum" ] || { echo "update-pins: rex-linux-$arch.tar.gz doesn't match its listed SHA-256" >&2; exit 1; }
+  sed -i.bak -E "s|(rex_arch=$arch rex_sha256=)[0-9a-f]+|\\1$sum|" "$boot" && rm -f "$boot.bak"
+done
+echo "Rex $rex ($commit)"
+
+git -C "$ws" diff --stat -- "$pkgs" "$boot"
