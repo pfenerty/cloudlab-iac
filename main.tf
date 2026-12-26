@@ -101,6 +101,12 @@ module "workspace" {
 
   # Your shell on the box: zsh with your chezmoi dotfiles, applied at your
   # first login with a forwarded agent. Their tools come from devbox-base.
+  # 100 GiB, from 200 (2026-12-26: 36 GiB used, mostly Go and build
+  # caches). A new name, since a disk can't shrink; devbox-data was copied
+  # across (lab-0sg).
+  data_disk_name = "devbox-userdata"
+  data_disk_size = 100
+
   dev_shell    = "/usr/bin/zsh"
   dev_dotfiles = "pfenerty/dotfiles"
 
