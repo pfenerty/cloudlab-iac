@@ -598,8 +598,9 @@ emulate sh -c '. /etc/profile'
 unset devbox_zsh_skip_base
 . /etc/profile.d/devbox-0-base.sh
 # devbox-base went first on PATH just now: put the agents' credential
-# wrappers back in front, as /etc/profile does for bash.
+# wrappers, and dev's claude, back in front, as /etc/profile does for bash.
 [[ -r /etc/profile.d/devbox-agent-github.sh ]] && emulate sh -c '. /etc/profile.d/devbox-agent-github.sh'
+[[ -r /etc/profile.d/devbox-dev-claude.sh ]] && emulate sh -c '. /etc/profile.d/devbox-dev-claude.sh'
 if [[ -o interactive && -t 0 && $USER == dev && ! -d ~/.local/share/chezmoi/.git ]]; then
   /usr/local/bin/devbox-dotfiles
 fi
@@ -657,10 +658,28 @@ usermod --shell ${agent_shell} ${a.user}
 as_user ${a.user} sh -c 'f=${a.home}/.zshenv; [ -e "$f" ] || [ -L "$f" ] || : > "$f"'
 %{ endfor ~}
 
+# Claude Code doesn't run as dev, who holds your identities: dev's `claude`
+# is a wrapper, first on its PATH, that starts it as the agent identity for
+# the checkout (devbox-agent -C) or refuses (devbox-dev-claude.sh).
+install -d -m 0755 /usr/local/lib/devbox/dev-bin
+cat > /usr/local/lib/devbox/dev-bin/claude <<'DEVBOX_DEV_CLAUDE'
+${devbox_dev_claude}
+DEVBOX_DEV_CLAUDE
+chmod 0755 /usr/local/lib/devbox/dev-bin/claude
+cat > /etc/profile.d/devbox-dev-claude.sh <<'PROFILE'
+if [ "$(id -u)" = 2000 ]; then
+  case ":$PATH:" in
+    :/usr/local/lib/devbox/dev-bin:*) ;;
+    *) PATH=/usr/local/lib/devbox/dev-bin:$PATH ;;
+  esac
+  export PATH
+fi
+PROFILE
+
 # Claude Code's managed settings (every user on the box; the module's
-# claude_managed_settings says what's in them): a SessionStart hook that warns
-# when Claude runs as dev, who holds your identities (agent work belongs to an
-# agent user: devbox-agent -C), and tells agents' Claude which identity it has
+# claude_managed_settings says what's in them): a SessionStart hook that,
+# should Claude run as dev anyway (the real binary, by path), warns that it
+# holds your identities, and tells agents' Claude which identity it has
 # and how its PRs get merged; and the sandbox for its Bash tool. The hook's
 # script is claude-session-context.sh; agents get their access summary from
 # /etc/devbox/agent-access (above).

@@ -157,14 +157,16 @@ rootless one.
 
 ## Claude Code and Rex
 
-The boot script installs both for `dev`, into `~/.local` on the data disk: so
-once per data disk, and skipped on every boot after. Claude Code updates
-itself. Rex is the per-user install (`--user`), and `rex server install` sets
+Claude Code comes from devbox-base, pinned, for every user, but it runs only
+as an agent identity: dev's `claude` hands off to `devbox-agent` (see
+[Claude doesn't run as dev](#claude-doesnt-run-as-dev)). The boot script
+installs Rex for `dev`, into `~/.local` on the data disk: so once per data
+disk, and skipped on every boot after. Rex is the per-user install (`--user`), and `rex server install` sets
 up its service. Rex's lingering flag, which starts that service at boot, lives
 on the boot disk, so the script turns it on again (`loginctl enable-linger
 dev`) on every VM.
 
-They're last in the boot script, so a failed download can't stop the Teleport
+It's last in the boot script, so a failed download can't stop the Teleport
 node or the idle timer. The first boot on a new data disk takes a couple of
 minutes longer while they install.
 
@@ -253,7 +255,8 @@ The Mac side, once:
   `tsh login --proxy=teleport.pfenerty.dev`.
 - **Rex.** `rex hosts add devbox ssh://devbox`; the tailnet address
   (`https://devbox.<tailnet>.ts.net`) can sit on the same host. `rex -S devbox`
-  then runs commands there, e.g. `rex -S devbox run claude`.
+  then runs commands there, e.g. `rex -S devbox run devbox-agent -C
+  ~/code/ocidex` for Claude on ocidex, as its agent identity.
 - **Zed.** Connect to server, `devbox`. Zed uses the same SSH config, and
   keeps its server in `~dev/.zed_server`.
 - **Ports.** `rex -S devbox forward new -L 10350:localhost:10350` for Tilt's UI
@@ -290,8 +293,8 @@ so no agent can reach your key.
 metadata server. That token is the VM's Google identity, and the Teleport
 node and every agent identity's bot join with it, so a `dev` that could read
 it, or become root, could act as all of them. So whatever runs as `dev`
-(Claude Code as `dev`, the Rex server and its tailnet path, your dotfiles,
-a package's install script) holds your logins on the box (gh, claude), not
+(the Rex server and its tailnet path, your dotfiles, a package's install
+script) holds your logins on the box (gh, claude), not
 the box and every identity on it.
 
 ### dev's Google identity
@@ -359,16 +362,23 @@ Before identities there was a single user, `agent`, with UID 2001. The
 identity given UID 2001 takes over its home on the next boot
 (`/home/agent` becomes `/home/agent-<name>`).
 
-### Claude as dev warns
+### Claude doesn't run as dev
 
-Claude Code started as `dev` (plain `claude` in your shell) opens with a
-warning: that session can use your forwarded SSH key, git identity and gh,
-gcloud and tsh logins, so anything it pushes is pushed as you. Claude is told
-to confirm before any push, PR or login, and to suggest `devbox-agent -C`
-for agent work. It's a SessionStart hook in Claude Code's managed settings
+Claude Code on the box runs as an agent identity, never as you: a session as
+`dev` would hold your git identity and your gh, gcloud and tsh logins, and
+everything it pushed would be yours. So dev's `claude` is a wrapper, first on
+dev's PATH ([`devbox-dev-claude.sh`](devbox-dev-claude.sh)): in a checkout it
+runs `devbox-agent -C` on that checkout, Claude as the repo's identity in its
+own clone; elsewhere it refuses and says how. Pass `--as NAME` through
+`devbox-agent` for another identity. Arguments go to Claude.
+
+It's a guardrail, not a wall: the real binary still runs by its path. If it
+does, the SessionStart hook in Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`, from
-[`claude-session-context.sh`](claude-session-context.sh)). A
-warning, not a block: running Claude as yourself on purpose still works.
+[`claude-session-context.sh`](claude-session-context.sh)) warns you and tells
+Claude that the session holds your identities. dev needs no Claude login on
+the box; agents use theirs from Secret Manager. Remove an old one once, as
+dev: `rm ~/.claude/.credentials.json`.
 
 ### What agents are told about their access
 
@@ -519,7 +529,7 @@ After changing the Teleport half, apply the Teleport root
 #### The sandbox
 
 Claude Code runs its Bash tool in its Linux sandbox (bubblewrap), for every
-user on the box, dev included: Claude Code's managed settings
+user on the box (which, in practice, means the agent users): Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`, from the module's
 `claude_managed_settings`) require it, and nothing in a user's or a
 repository's settings can turn it off. It's an interim layer on top of the
@@ -536,9 +546,9 @@ security boundary in its own right.
 - **No way around it:** Claude Code won't start without the sandbox
   (`failIfUnavailable`), and won't retry a command outside it
   (`allowUnsandboxedCommands: false`).
-- **Unix sockets are refused,** so is your forwarded SSH agent: dev's Claude
-  can't push over SSH. Push from your own shell. A test that needs Docker's
-  socket (testcontainers) fails inside it too.
+- **Unix sockets are refused.** Agents need none: they push over HTTPS with
+  App tokens. A test that needs Docker's socket (testcontainers) fails
+  inside it.
 - **`docker` runs outside it.** That's the user's own rootless daemon,
   which can do nothing the user can't.
 

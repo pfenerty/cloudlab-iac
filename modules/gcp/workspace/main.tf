@@ -101,6 +101,7 @@ locals {
     })
     project_id                = var.project_id
     devbox_agent              = trimsuffix(file("${path.module}/devbox-agent.sh"), "\n")
+    devbox_dev_claude         = trimsuffix(file("${path.module}/devbox-dev-claude.sh"), "\n")
     default_agent             = var.agent_default_identity
     devbox_agent_workspace    = trimsuffix(file("${path.module}/devbox-agent-workspace.sh"), "\n")
     devbox_agent_env          = trimsuffix(file("${path.module}/devbox-agent-env.sh"), "\n")
