@@ -43,6 +43,7 @@ apply and show the plan. Applies change real infrastructure.
 | `scripts/devbox` | Mac side of the workspace: up (`--repo`), repo, down, status, ssh, check, snapshot, tailnet |
 | `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
 | `scripts/check-boot-script` | Renders the boot script with sample inputs and shellchecks it (CI) |
+| `scripts/update-pins` | Bumps the pinned Flox, Teleport apt key and Rex downloads and their checksums |
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |
 | `docs/hardening.md` | STIG/CIS accounting |
@@ -77,6 +78,13 @@ disk. System packages belong in `modules/gcp/workspace/devbox-packages.sh`,
 which both the image build and the boot script run, never in
 `startup.sh.tftpl` directly. Changes to it or to devbox-base rebuild the image
 on merge.
+
+Nothing the boot script or image build downloads from outside Ubuntu's
+archive and Flox locks is unpinned: Flox's .deb and Teleport's apt key
+(`devbox-packages.sh`) and Rex's archive (`startup.sh.tftpl`) are checked
+against SHA-256 values committed there, and a mismatch fails. Renovate
+can't bump them (Flox publishes no checksums); `scripts/update-pins` does.
+Don't add a `curl | sh` or an unchecked download.
 
 ## Issue tracking
 
