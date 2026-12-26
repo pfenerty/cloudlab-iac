@@ -14,8 +14,8 @@ None.
 %{ else ~}
 
 kubeconfig: ${kubeconfig}. tbot keeps its short-lived certificates renewed;
-there is no login step. KUBECONFIG points at it
-in login shells, and ~/.kube/config links to it, so plain kubectl finds it.
+there is no login step. ~/.kube/config links to it, so plain kubectl finds
+it; don't set KUBECONFIG.
 `kubectl config get-contexts` lists one context per cluster. If the file is
 missing, tbot isn't running (`systemctl status devbox-agent-${name}-tbot`):
 tell the human; don't look for other credentials. kubectl, tkn and flux come
@@ -66,13 +66,15 @@ Don't try to merge, bypass the rules, or push to a default branch.
 ## Google Cloud
 %{ if service_account != "" ~}
 
-Service account ${service_account}, through GOOGLE_APPLICATION_CREDENTIALS
-(gcloud and the Google SDKs pick it up). It has only what is granted to that
-account.
+Service account ${service_account}. gcloud finds it in its config
+(~/.config/gcloud), and the Google SDKs as Application Default Credentials;
+there is no login step, and setting GOOGLE_APPLICATION_CREDENTIALS or
+CLOUDSDK_* auth variables only takes it away. It has only what is granted to
+that account.
 %{ else ~}
 
-Its own Google service account, through GOOGLE_APPLICATION_CREDENTIALS; only
-what is granted to that account.
+Its own Google service account, from gcloud's config (~/.config/gcloud) and
+Application Default Credentials; only what is granted to that account.
 %{ endif ~}
 
 ## On this machine

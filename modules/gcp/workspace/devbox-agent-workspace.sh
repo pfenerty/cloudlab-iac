@@ -88,15 +88,16 @@ cd "$HOME/$rel"
 # A Flox environment that sets credential variables is overridden (see
 # devbox-agent-env), but say so: it means the repo expects something the
 # agent won't get.
-auth_vars='KUBECONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_[A-Z_]+|CLOUDSDK_CORE_(PROJECT|ACCOUNT)|GH_TOKEN|GITHUB_TOKEN'
+auth_vars='KUBECONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_[A-Z_]+|CLOUDSDK_CORE_(PROJECT|ACCOUNT)|CLOUDSDK_CONFIG|CLOUDSDK_ACTIVE_CONFIG_NAME|GH_TOKEN|GITHUB_TOKEN|GIT_CONFIG_[A-Z_]+|GIT_ASKPASS'
 for d in "$HOME/$rel" "${include_dirs[@]}"; do
   m=$d/.flox/env/manifest.toml
   [ -f "$m" ] || continue
   hits=$(grep -nE "(^|[^A-Za-z0-9_])($auth_vars)([^A-Za-z0-9_]|$)" "$m" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
   [ -z "$hits" ] || printf 'devbox-agent: %s sets credential variables; the agent'"'"'s own replace them:\n%s\n' "$m" "$hits" >&2
 done
-# devbox-agent-env puts the agent's credentials back in front of anything the
-# environment set (lab-njv, lab-gn6).
+# devbox-agent-env unsets whatever the environment set that would override
+# the agent's credential config files, and puts the gh wrapper back in front
+# (lab-njv, lab-gn6, lab-9v1.2).
 if [ -f .flox/env/manifest.toml ]; then
   exec flox activate -- devbox-agent-env "$@"
 fi

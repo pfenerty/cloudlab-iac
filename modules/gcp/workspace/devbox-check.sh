@@ -33,6 +33,14 @@ out() { printf '  %-5s %s\n' "$1" "$2"; }
 if [ "${1:-}" = --as-agent ]; then
   name=$2
   cd /tmp || exit 1
+  # Google and Kubernetes are checked as an agent's tools run them: through
+  # devbox-agent-env, after an environment that set its own credential
+  # variables (as a Flox activation may). They must still use the identity's.
+  hostile() {
+    env GOOGLE_APPLICATION_CREDENTIALS=/nonexistent CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/nonexistent \
+      CLOUDSDK_CORE_ACCOUNT=nobody@example.invalid KUBECONFIG=/nonexistent \
+      /usr/local/bin/devbox-agent-env "$@"
+  }
 
   code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Metadata-Flavor: Google' \
     http://169.254.169.254/computeMetadata/v1/ 2>/dev/null)
@@ -51,7 +59,7 @@ if [ "${1:-}" = --as-agent ]; then
 
   if ! command -v gcloud >/dev/null; then
     out warn "Google: gcloud not on PATH"
-  elif tok=$(gcloud auth print-access-token 2>/dev/null) && [ -n "$tok" ]; then
+  elif tok=$(hostile gcloud auth print-access-token 2>/dev/null) && [ -n "$tok" ]; then
     email=$(curl -s -m 10 --data-urlencode "access_token=$tok" https://oauth2.googleapis.com/tokeninfo |
       jq -r '.email // empty' 2>/dev/null)
     unset tok
@@ -63,13 +71,27 @@ if [ "${1:-}" = --as-agent ]; then
     out FAIL "Google: gcloud got no token (workload identity federation)"
   fi
 
-  if [ -z "${KUBECONFIG:-}" ]; then
+  # The credentials must come from config files, not the login's variables
+  # (lab-9v1.2): the agent's tools run after a Flox activation that may set
+  # its own (devbox-agent-env unsets them).
+  set_vars=$(compgen -e | grep -E '^(KUBECONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_[A-Z_]+)$' | tr '\n' ' ')
+  if [ -z "$set_vars" ]; then out ok "credentials: from config files, none in the environment"
+  else out FAIL "credentials: the login sets ${set_vars% } (profile scripts should no longer)"; fi
+
+  if printf 'protocol=https\nhost=github.com\n\n' |
+    GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep -q '^password=.'; then
+    out ok "git: github.com credentials from the system helper (/etc/gitconfig)"
+  else
+    out FAIL "git: no github.com credentials (git config --show-origin --get-all credential.https://github.com.helper)"
+  fi
+
+  if [ ! -e "$HOME/.kube/config" ] && [ ! -L "$HOME/.kube/config" ]; then
     out ok "Kubernetes: none for this identity"
   elif ! command -v kubectl >/dev/null; then
     out FAIL "Kubernetes: kubectl not on PATH (devbox-base)"
   else
-    pods=$(kubectl auth can-i get pods -A 2>/dev/null)
-    secrets=$(kubectl auth can-i get secrets -A 2>/dev/null)
+    pods=$(hostile kubectl auth can-i get pods -A 2>/dev/null)
+    secrets=$(hostile kubectl auth can-i get secrets -A 2>/dev/null)
     if [ "$pods" = yes ] && [ "$secrets" = no ]; then out ok "Kubernetes: reads pods, not Secrets"
     else out FAIL "Kubernetes: can-i get pods=${pods:-error}, get secrets=${secrets:-error}"; fi
   fi
