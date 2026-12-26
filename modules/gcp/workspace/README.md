@@ -422,9 +422,9 @@ Clones that exist are only fetched, so the agent's branches and uncommitted
 work survive between sessions. Only your checkouts' paths and remotes cross
 over, never their files: a shared checkout would let an agent plant hooks
 that later run as you, with your key. The App has to be installed on every
-repo involved, includes included (`common` is pfenerty/planning), and on
-nothing else: the root's `github.tf` lists the installation
-(`agent_app_installation`), and its check keeps the list equal to the grants. An include
+repo involved, includes included (`common` is pfenerty/planning). It's
+installed on all repositories, so each identity's reach is its trust policy
+alone (`github.tf` says how to narrow the installation). An include
 that isn't a git checkout on your side is skipped with a warning. Flox still
 activates, because `manifest.lock` holds each include's manifest, but the
 hooks below lose common's dispatcher.
