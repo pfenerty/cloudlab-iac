@@ -47,6 +47,7 @@ apply and show the plan. Applies change real infrastructure.
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |
 | `docs/hardening.md` | STIG/CIS accounting |
+| `docs/adr/` | Architecture decisions (0001: devbox v2, NixOS host, Go tool, JSON config) |
 
 ## Quality gates
 
