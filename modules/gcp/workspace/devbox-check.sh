@@ -168,6 +168,14 @@ trap 'rm -f "$results"' EXIT
     out FAIL "Claude sandbox not required by /etc/claude-code/managed-settings.json"
   fi
 
+  # Claude doesn't run as dev: dev's claude is the hand-off to devbox-agent.
+  dev_claude=$(runuser -l dev -c 'command -v claude' 2>/dev/null)
+  if [ "$dev_claude" = /usr/local/lib/devbox/dev-bin/claude ]; then
+    out ok "dev's claude hands off to devbox-agent"
+  else
+    out FAIL "dev's claude is ${dev_claude:-missing}, not the devbox-agent hand-off"
+  fi
+
   # dev's own Google identity (agent_identity.dev): its tbot, and a token for
   # devbox-dev@ in dev's login shell, rather than a gcloud login.
   if [ -e /etc/systemd/system/devbox-dev-tbot.service ]; then
