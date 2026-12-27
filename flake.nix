@@ -17,12 +17,16 @@
   # Flox's catalog gave them. Both pinned by flake.lock.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  # Flox, for repositories' own environments (not in nixpkgs). Its own
+  # nixpkgs, not ours, so its builds come from its cache (nix/flox.nix).
+  inputs.flox.url = "github:flox/flox/v1.21.1";
 
   outputs =
     {
       self,
       nixpkgs,
       nixpkgs-unstable,
+      flox,
     }:
     let
       systems = [
@@ -48,7 +52,14 @@
 
       nixosConfigurations.devbox = nixpkgs.lib.nixosSystem {
         system = "aarch64-linux";
-        specialArgs = { inherit self nixpkgs nixpkgs-unstable; };
+        specialArgs = {
+          inherit
+            self
+            nixpkgs
+            nixpkgs-unstable
+            flox
+            ;
+        };
         modules = [ ./nix/host.nix ];
       };
 

@@ -20,6 +20,7 @@
     ./identities.nix
     ./tools.nix
     ./sessions.nix
+    ./flox.nix
   ];
 
   system.stateVersion = "26.11";
@@ -51,13 +52,12 @@
     ];
     # dev and the agents use the daemon (Flox environments); the metadata
     # firewall keeps its build users off the metadata server. Only root is
-    # trusted.
+    # trusted (NixOS's default; devbox check requires exactly that).
     allowed-users = [
       "root"
       "dev"
       "@agents"
     ];
-    trusted-users = [ "root" ];
   };
 
   environment.systemPackages = [ pkgs.curl ];

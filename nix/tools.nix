@@ -109,7 +109,9 @@ in
       zoxide
     ])
     ++ [
+      # Claude Code's Bash sandbox.
       pkgs.bubblewrap
+      pkgs.socat
       pkgs.python3
       rex
     ];
