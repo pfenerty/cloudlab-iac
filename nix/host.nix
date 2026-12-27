@@ -10,6 +10,11 @@
   imports = [
     "${modulesPath}/virtualisation/google-compute-image.nix"
     ./boot.nix
+    ./data.nix
+    ./users.nix
+    ./metadata-firewall.nix
+    ./teleport-node.nix
+    ./idle.nix
   ];
 
   system.stateVersion = "26.11";
@@ -35,9 +40,15 @@
       "nix-command"
       "flakes"
     ];
-    # Only root asks the daemon for builds for now; lab-9v1.5.2 opens it to
-    # dev and the agents, behind the metadata firewall.
-    allowed-users = [ "root" ];
+    # dev and the agents use the daemon (Flox environments); the metadata
+    # firewall keeps its build users off the metadata server. Only root is
+    # trusted.
+    allowed-users = [
+      "root"
+      "dev"
+      "@agents"
+    ];
+    trusted-users = [ "root" ];
   };
 
   environment.systemPackages = with pkgs; [
