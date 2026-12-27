@@ -1,6 +1,7 @@
 # The devbox host: a NixOS GCE VM on Axion (C4A: aarch64, EFI, NVMe disks,
 # gVNIC). This file is the machine; boot.nix reads the deployment in at boot.
 {
+  config,
   lib,
   pkgs,
   modulesPath,
@@ -20,6 +21,10 @@
   ];
 
   system.stateVersion = "26.11";
+
+  # The deployment's name (the Teleport node's too); the generic image's
+  # default until it has one.
+  networking.hostName = lib.mkIf (config.devbox.config != null) config.devbox.config.name;
 
   # The image: C4A boots only EFI, and the template's boot disk is larger
   # than the image (the root partition grows to fill it at first boot).
