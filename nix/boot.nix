@@ -53,6 +53,13 @@ let
       # --no-block: this unit is one of them.
       mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
       systemctl start --no-block "''${wants[@]}" || status=$?
+      if [ "$status" != 0 ]; then
+        # On the serial console, for a box nobody can reach yet.
+        echo "devbox-rebuild: failed ($status)"
+        systemctl --failed --no-pager --plain --no-legend || true
+        ls -l /dev/disk/by-id/ 2>&1 || true
+        for m in /sys/class/nvme/*/model; do echo "$m: $(cat "$m")"; done 2>&1 || true
+      fi
       exit "$status"
     '';
   };

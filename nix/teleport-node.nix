@@ -62,14 +62,16 @@ in
         description = "Teleport node";
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
+        # After the data disk when there is one, but not only with one: a box
+        # whose disk didn't mount must still be reachable (it joins afresh,
+        # its identity on the boot disk).
         after = [
           "network-online.target"
+          "data.mount"
           "devbox-data-dirs.service"
         ];
-        unitConfig = {
-          RequiresMountsFor = "/data/teleport";
-          StartLimitIntervalSec = 0;
-        };
+        unitConfig.StartLimitIntervalSec = 0;
+        preStart = "mkdir -p -m 0700 /data/teleport";
         restartTriggers = [ config.environment.etc."teleport.yaml".source ];
         serviceConfig = {
           ExecStart = "${teleport}/bin/teleport start --config /etc/teleport.yaml";
