@@ -467,8 +467,9 @@ rm -f /etc/profile.d/devbox-agent-gcp.sh
 %{ if a.kubeconfig != "" ~}
 as_user ${a.user} sh -c 'install -d -m 0700 ${a.home}/.kube && ln -sfn ${a.kubeconfig} ${a.home}/.kube/config'
 %{ endif ~}
-as_user ${a.user} python3 - ${a.home} /etc/devbox/agent-${a.name}-gcp-credentials.json ${project_id} <<'GCLOUD_CONFIG' ||
-  echo "devbox: couldn't write ${a.user}'s gcloud config; its gcloud has no identity" >&2
+# The fallback stays on the heredoc's own line: bash starts the body after the
+# whole command, so a continuation line would become the program's first line.
+as_user ${a.user} python3 - ${a.home} /etc/devbox/agent-${a.name}-gcp-credentials.json ${project_id} <<'GCLOUD_CONFIG' || echo "devbox: couldn't write ${a.user}'s gcloud config; its gcloud has no identity" >&2
 import configparser, os, sys
 home, creds, project = sys.argv[1:]
 base = os.path.join(home, ".config", "gcloud")
