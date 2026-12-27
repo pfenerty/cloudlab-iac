@@ -59,6 +59,8 @@ module "image_builder" {
   source = "./modules/gcp/image-builder"
 
   project_id           = local.project_id
+  region               = local.region
+  labels               = local.labels
   github_repository    = "pfenerty/cloudlab-iac"
   github_repository_id = data.github_repository.cloudlab_iac.repo_id
 }

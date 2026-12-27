@@ -70,3 +70,6 @@ karpenter-worker.yaml
 
 # bd runtime lock
 .beads.gate.lock
+
+# nix build outputs
+/result*

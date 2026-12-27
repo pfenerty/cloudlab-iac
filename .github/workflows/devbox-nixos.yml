@@ -1,0 +1,59 @@
+# Builds the NixOS devbox image (flake.nix, docs/adr/0001) on an arm64
+# runner, natively: the flake's aarch64-linux googleComputeImage. On pull
+# requests it only builds, and keeps the image as a workflow artifact for a
+# few days, so a change can be booted by hand before it merges:
+#
+#   gh run download RUN -n devbox-nixos-image -D DIR
+#   gcloud storage cp DIR/*.raw.tar.gz gs://PROJECT-devbox-images/
+#   gcloud compute images create devbox-image-nixos-... --source-uri gs://... \
+#     --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC
+#
+# No Google credentials here. Building and uploading from main, through the
+# image builder's identity, comes with the cut-over (lab-9v1.5.7).
+name: devbox nixos image
+
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - go.mod
+      - go.sum
+      - cmd/**
+      - internal/**
+      - .github/workflows/devbox-nixos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devbox-nixos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build the image
+        run: nix build -L .#devbox-image
+      - name: Image file
+        id: image
+        run: |
+          f=$(find -L result -maxdepth 1 -name '*.raw.tar.gz' -print -quit)
+          [ -n "$f" ] || { echo "no image in result/" >&2; exit 1; }
+          ls -lh "$f"
+          echo "path=$f" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devbox-nixos-image
+          path: ${{ steps.image.outputs.path }}
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: error
