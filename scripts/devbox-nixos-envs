@@ -34,11 +34,11 @@ while read -r r; do
     skipped+=("$r (no lock readable here)")
     continue
   fi
-  # The outputs each package installs (all of them when unset).
+  # Every output of each package: activation realises them all, not only
+  # the ones it installs.
   paths=()
   while IFS= read -r l; do paths+=("$l"); done < <(jq -r '.packages[]? | select(.system == "aarch64-linux")
-    | .outputs_to_install as $o | (.outputs // {}) | to_entries[]
-    | select(.key as $k | $o == null or ($o | index($k))) | .value' "$lock" | sort -u)
+    | (.outputs // {}) | .[]' "$lock" | sort -u)
   kept=()
   for p in ${paths[@]+"${paths[@]}"}; do
     [[ $p =~ $path_re ]] || continue
