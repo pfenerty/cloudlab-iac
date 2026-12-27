@@ -22,7 +22,8 @@ let
   devIdentity = if cfg == null then null else cfg.dev.identity or null;
 
   # Login shells' environment (bash's /etc/profile, zsh's /etc/zprofile).
-  # POSIX sh: zsh reads it under `emulate sh`.
+  # POSIX sh: zsh reads it under `emulate sh`. A login can read it more than
+  # once, so each PATH entry is added only if it's missing.
   profile = pkgs.writeText "devbox-profile.sh" (
     ''
       devbox_uid=$(id -u)
@@ -40,7 +41,7 @@ let
       fi
       # dev's claude is the wrapper that hands off to an agent identity.
       if [ "$devbox_uid" = 2000 ]; then
-        PATH="/usr/local/lib/devbox/dev-bin:$PATH"
+        case ":$PATH:" in *:/usr/local/lib/devbox/dev-bin:*) ;; *) PATH="/usr/local/lib/devbox/dev-bin:$PATH" ;; esac
     ''
     + lib.optionalString (devIdentity != null) ''
       # dev's own Google identity (devbox-dev@, read-only); its plans skip
@@ -56,7 +57,7 @@ let
         # The gh wrapper (GH_TOKEN is the one credential gh takes only from
         # the environment) first; devbox-agent-env does the same after a
         # Flox activation.
-        PATH="/usr/local/lib/devbox-agent/bin:$PATH"
+        case ":$PATH:" in *:/usr/local/lib/devbox-agent/bin:*) ;; *) PATH="/usr/local/lib/devbox-agent/bin:$PATH" ;; esac
     ''
     + lib.optionalString (claudeAuth == "subscription" && oauthSecret != null) ''
       # Claude Code: your plan's token (claude setup-token) from Secret
