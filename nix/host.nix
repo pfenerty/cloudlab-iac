@@ -10,6 +10,7 @@
   imports = [
     "${modulesPath}/virtualisation/google-compute-image.nix"
     ./boot.nix
+    ./gce.nix
     ./data.nix
     ./users.nix
     ./metadata-firewall.nix

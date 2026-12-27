@@ -51,8 +51,13 @@ let
       # it (Teleport, the tbots). Start whatever it wants, every time (a
       # retry after a failed switch too); running ones are left alone.
       # --no-block: this unit is one of them.
+      # One at a time: a single name that isn't a unit (Wants can list
+      # those) would refuse the whole start.
       mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
-      systemctl start --no-block "''${wants[@]}" || status=$?
+      for u in "''${wants[@]}"; do
+        [ "$(systemctl show --property=LoadState --value "$u")" = loaded ] || continue
+        systemctl start --no-block "$u" || status=$?
+      done
       if [ "$status" != 0 ]; then
         # On the serial console, for a box nobody can reach yet.
         echo "devbox-rebuild: failed ($status)"
