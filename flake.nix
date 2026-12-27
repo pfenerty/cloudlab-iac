@@ -1,0 +1,49 @@
+# The devbox host (docs/adr/0001): a NixOS aarch64 GCE image, and the devbox
+# tool built from this repository's Go code.
+#
+#   nix build .#devbox-image      the GCE image (a raw disk, .raw.tar.gz)
+#   nix build .#devbox            the devbox tool for this machine
+#
+# The image is generic: it knows nothing of a deployment. At boot,
+# devbox-setup writes the template's devbox-config to /etc/devbox/config.json,
+# and the box rebuilds itself from this flake with that file read in
+# (nix/boot.nix). Building an aarch64-linux image on a Mac needs a Linux
+# builder (AGENTS.md).
+{
+  description = "cloudlab-iac: the devbox host and tool";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "aarch64-linux"
+        "x86_64-linux"
+        "aarch64-darwin"
+        "x86_64-darwin"
+      ];
+      forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      packages = forAll (
+        pkgs:
+        {
+          devbox = pkgs.callPackage ./nix/devbox.nix { };
+          default = self.packages.${pkgs.stdenv.hostPlatform.system}.devbox;
+        }
+        // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
+          devbox-image = self.nixosConfigurations.devbox.config.system.build.googleComputeImage;
+          teleport = pkgs.callPackage ./nix/teleport.nix { };
+        }
+      );
+
+      nixosConfigurations.devbox = nixpkgs.lib.nixosSystem {
+        system = "aarch64-linux";
+        specialArgs = { inherit self nixpkgs; };
+        modules = [ ./nix/host.nix ];
+      };
+
+      formatter = forAll (pkgs: pkgs.nixfmt);
+    };
+}

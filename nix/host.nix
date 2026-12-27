@@ -1,0 +1,48 @@
+# The devbox host: a NixOS GCE VM on Axion (C4A: aarch64, EFI, NVMe disks,
+# gVNIC). This file is the machine; boot.nix reads the deployment in at boot.
+{
+  lib,
+  pkgs,
+  modulesPath,
+  ...
+}:
+{
+  imports = [
+    "${modulesPath}/virtualisation/google-compute-image.nix"
+    ./boot.nix
+  ];
+
+  system.stateVersion = "26.11";
+
+  # The image: C4A boots only EFI, and the template's boot disk is larger
+  # than the image (the root partition grows to fill it at first boot).
+  virtualisation.googleComputeImage.efi = true;
+  virtualisation.diskSize = "auto";
+  # Arm GCE's serial console, for get-serial-port-output.
+  boot.kernelParams = [ "console=ttyAMA0" ];
+
+  # People reach the box through Teleport alone: no sshd, and the guest
+  # agent manages no accounts (mutableUsers is off) and runs no startup
+  # scripts. The template's metadata hands over the config (boot.nix), not a
+  # script.
+  services.openssh.enable = lib.mkForce false;
+  users.mutableUsers = false;
+  systemd.services.google-startup-scripts.wantedBy = lib.mkForce [ ];
+  systemd.services.google-shutdown-scripts.wantedBy = lib.mkForce [ ];
+
+  nix.settings = {
+    experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+    # Only root asks the daemon for builds for now; lab-9v1.5.2 opens it to
+    # dev and the agents, behind the metadata firewall.
+    allowed-users = [ "root" ];
+  };
+
+  environment.systemPackages = with pkgs; [
+    git
+    jq
+    curl
+  ];
+}

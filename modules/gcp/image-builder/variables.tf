@@ -36,3 +36,15 @@ variable "pool_id" {
   default     = "github-actions"
   description = "Workload Identity pool ID for GitHub Actions. A deleted pool blocks its ID for 30 days."
 }
+
+variable "region" {
+  type        = string
+  default     = "us-central1"
+  description = "Where the images bucket (NixOS image uploads) lives."
+}
+
+variable "labels" {
+  type        = map(string)
+  default     = {}
+  description = "Labels for the images bucket."
+}

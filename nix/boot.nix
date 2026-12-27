@@ -1,0 +1,111 @@
+# The deployment comes in at boot (ADR 0001, lab-9v1.5 option B).
+#
+# The image is generic: built with no config, it has devbox.config = null.
+# At boot, devbox-setup (the Go helper) fetches the template's devbox-config
+# from the metadata server and writes /etc/devbox/config.json (plus the
+# credential configs and access summaries). Then this box rebuilds itself
+# from the flake the image carries, with DEVBOX_CONFIG pointing at that file
+# (an impure evaluation: the file is outside the flake), and switches to the
+# result. Every module then reads the deployment from config.devbox.config:
+# users, tbots, Teleport and the rest are still declared in Nix.
+#
+# Everything the evaluation needs is in the image's store: the flake's own
+# source and its locked nixpkgs. On the box, the same loop works by hand:
+#   sudo DEVBOX_CONFIG=/etc/devbox/config.json nixos-rebuild switch --impure --flake /etc/devbox/flake#devbox
+{
+  config,
+  lib,
+  pkgs,
+  self,
+  nixpkgs,
+  ...
+}:
+let
+  path = builtins.getEnv "DEVBOX_CONFIG";
+  devbox = self.packages.${pkgs.stdenv.hostPlatform.system}.devbox;
+  rebuild = pkgs.writeShellApplication {
+    name = "devbox-rebuild";
+    runtimeInputs = [
+      config.nix.package
+      pkgs.coreutils
+    ];
+    text = ''
+      # devbox-rebuild: build this box's system from the flake with
+      # /etc/devbox/config.json read in, and switch to it if it differs.
+      export DEVBOX_CONFIG=/etc/devbox/config.json
+      out=$(nix build --impure --no-link --print-out-paths \
+        "path:${self}#nixosConfigurations.devbox.config.system.build.toplevel")
+      if [ "$out" = "$(readlink -f /run/current-system)" ]; then
+        echo "devbox-rebuild: already running $out"
+        exit 0
+      fi
+      nix-env --profile /nix/var/nix/profiles/system --set "$out"
+      exec "$out/bin/switch-to-configuration" switch
+    '';
+  };
+in
+{
+  options.devbox = {
+    config = lib.mkOption {
+      type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+      default = if path == "" then null else builtins.fromJSON (builtins.readFile path);
+      defaultText = lib.literalExpression "the JSON at $DEVBOX_CONFIG, or null";
+      description = "The deployment's devbox-config document (internal/config), or null in the generic image.";
+    };
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = devbox;
+      defaultText = lib.literalExpression "self.packages.\${system}.devbox";
+      description = "The devbox tool, whose multi-call binary is every on-box helper.";
+    };
+  };
+
+  config = {
+    assertions = [
+      {
+        assertion = config.devbox.config == null || config.devbox.config.version or null == 1;
+        message = "devbox: /etc/devbox/config.json is not a version 1 devbox-config";
+      }
+    ];
+
+    # The flake, at a fixed path for people, and its inputs kept in the
+    # store so the boot-time evaluation needs no network.
+    environment.etc."devbox/flake".source = self;
+    system.extraDependencies = [
+      self.outPath
+      nixpkgs.outPath
+    ];
+    # nixpkgs for nix-shell and `nix run nixpkgs#...`: the same pinned one.
+    nix.registry.nixpkgs.flake = nixpkgs;
+    nix.nixPath = [ "nixpkgs=${nixpkgs}" ];
+
+    environment.systemPackages = [
+      config.devbox.package
+      rebuild
+    ];
+
+    systemd.services.devbox-setup = {
+      description = "Read the devbox config from the template's metadata, and rebuild the box with it";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      # The units it brings in (Teleport, tbots) come after it on first boot
+      # because they don't exist until it switches.
+      restartIfChanged = false;
+      unitConfig.StartLimitIntervalSec = 0;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = 10;
+        StandardOutput = "journal+console";
+        StandardError = "journal+console";
+      };
+      path = [ config.nix.package ];
+      script = ''
+        ${lib.getExe' config.devbox.package "devbox"} box devbox-setup
+        ${lib.getExe rebuild}
+      '';
+    };
+  };
+}
