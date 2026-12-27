@@ -41,6 +41,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          # The disk image is written inside a small VM, which nixpkgs marks
+          # as needing kvm. These runners have no /dev/kvm, but its QEMU
+          # falls back to emulation (accel=kvm:tcg): slower, and only for
+          # that last step. Claiming the feature lets the build run.
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel uid-range kvm
       - name: Build the image
         run: nix build -L .#devbox-image
       - name: Image file
