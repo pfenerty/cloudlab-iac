@@ -15,6 +15,7 @@
     ./metadata-firewall.nix
     ./teleport-node.nix
     ./idle.nix
+    ./identities.nix
   ];
 
   system.stateVersion = "26.11";
