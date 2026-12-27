@@ -230,6 +230,11 @@ resource "github_actions_variable" "devbox_image" {
     DEVBOX_IMAGE_WIF_PROVIDER    = module.image_builder.workload_identity_provider
     DEVBOX_IMAGE_SERVICE_ACCOUNT = module.image_builder.service_account
     DEVBOX_IMAGE_CONFIG          = jsonencode(local.devbox_image_config)
+    # Pull requests' throwaway test images (devbox-nixos.yml): a separate,
+    # weaker identity (modules/gcp/image-builder/test.tf).
+    DEVBOX_TEST_IMAGE_WIF_PROVIDER    = module.image_builder.test_workload_identity_provider
+    DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT = module.image_builder.test_service_account
+    DEVBOX_TEST_IMAGE_BUCKET          = module.image_builder.images_bucket
   }
 
   repository    = data.github_repository.cloudlab_iac.name

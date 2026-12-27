@@ -1,15 +1,16 @@
 # Builds the NixOS devbox image (flake.nix, docs/adr/0001) on an arm64
 # runner, natively: the flake's aarch64-linux googleComputeImage. On pull
-# requests it only builds, and keeps the image as a workflow artifact for a
-# few days, so a change can be booted by hand before it merges:
+# requests it then makes it a throwaway GCE image, devbox-image-test-RUN in
+# the devbox-nixos-test family, for scripts/devbox-nixos-image test to boot.
+# No template ever boots that family.
 #
-#   gh run download RUN -n devbox-nixos-image -D DIR
-#   gcloud storage cp DIR/*.raw.tar.gz gs://PROJECT-devbox-images/
-#   gcloud compute images create devbox-image-nixos-... --source-uri gs://... \
-#     --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC
+# It acts in Google Cloud as the image tester (modules/gcp/image-builder/
+# test.tf), which can only make and delete test images and test/ uploads:
+# branch code runs here. Nothing piles up: the upload is deleted once the
+# image exists, and only the newest two test images are kept.
 #
-# No Google credentials here. Building and uploading from main, through the
-# image builder's identity, comes with the cut-over (lab-9v1.5.7).
+# Building and publishing from main, through the image builder's identity,
+# comes with the cut-over (lab-9v1.5.7).
 name: devbox nixos image
 
 on:
@@ -27,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: devbox-nixos-${{ github.ref }}
@@ -57,10 +59,36 @@ jobs:
           [ -n "$f" ] || { echo "no image in result/" >&2; exit 1; }
           ls -lh "$f"
           echo "path=$f" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        if: github.event_name == 'pull_request'
         with:
-          name: devbox-nixos-image
-          path: ${{ steps.image.outputs.path }}
-          retention-days: 5
-          compression-level: 0
-          if-no-files-found: error
+          workload_identity_provider: ${{ vars.DEVBOX_TEST_IMAGE_WIF_PROVIDER }}
+          service_account: ${{ vars.DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        if: github.event_name == 'pull_request'
+      - name: Make it a test image
+        if: github.event_name == 'pull_request'
+        env:
+          IMAGE_FILE: ${{ steps.image.outputs.path }}
+          BUCKET: ${{ vars.DEVBOX_TEST_IMAGE_BUCKET }}
+          SERVICE_ACCOUNT: ${{ vars.DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          project=${SERVICE_ACCOUNT#*@}
+          project=${project%%.*}
+          name=devbox-image-test-$RUN
+          upload=gs://$BUCKET/test/$name.raw.tar.gz
+          gcloud storage cp "$IMAGE_FILE" "$upload"
+          status=0
+          gcloud --project "$project" --quiet compute images create "$name" \
+            --source-uri "$upload" --family devbox-nixos-test \
+            --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC \
+            --labels "lab=devbox-nixos-test,pr=$PR" || status=$?
+          gcloud storage rm "$upload" || true
+          [ "$status" = 0 ] || exit "$status"
+          # Keep the newest two.
+          gcloud --project "$project" compute images list --no-standard-images \
+            --filter='family=devbox-nixos-test' --sort-by=~creationTimestamp --format='value(name)' |
+            tail -n +3 | xargs -r gcloud --project "$project" --quiet compute images delete
+          echo "### Test image: \`$name\`" >>"$GITHUB_STEP_SUMMARY"
