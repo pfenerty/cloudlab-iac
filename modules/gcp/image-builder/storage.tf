@@ -21,6 +21,18 @@ resource "google_storage_bucket" "images" {
       type = "Delete"
     }
   }
+
+  # Pull requests' test uploads (test.tf): the workflow deletes each one
+  # once its image exists; this catches any it didn't.
+  lifecycle_rule {
+    condition {
+      age            = 1
+      matches_prefix = ["test/"]
+    }
+    action {
+      type = "Delete"
+    }
+  }
 }
 
 # The builder uploads and reads back its own builds. Making an image from an

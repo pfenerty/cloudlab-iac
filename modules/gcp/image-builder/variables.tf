@@ -48,3 +48,9 @@ variable "labels" {
   default     = {}
   description = "Labels for the images bucket."
 }
+
+variable "github_test_workflow" {
+  type        = string
+  default     = ".github/workflows/devbox-nixos.yml"
+  description = "The workflow file whose pull request runs may make throwaway test images (test.tf)."
+}

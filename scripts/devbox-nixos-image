@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 # The NixOS devbox image (flake.nix) while it's being built up (lab-9v1.5):
-# take a CI build into GCE and boot a throwaway VM from it, with your gcloud
-# login.
+# boot a throwaway VM from a pull request's test image, with your gcloud
+# login. CI makes the image (devbox-nixos.yml, family devbox-nixos-test).
 #
-#   devbox-nixos-image import [RUN]   the image from a devbox-nixos.yml run
-#                                     (default: the newest on this branch)
-#                                     into the devbox-nixos family
-#   devbox-nixos-image test           a spot VM, devbox-image-test, from the
-#                                     family's newest image, with the live
-#                                     template's devbox-config and a blank
-#                                     10 GB data disk (deleted with it)
-#   devbox-nixos-image log            its serial console
-#   devbox-nixos-image delete         delete the VM
+#   devbox-nixos-image test     a spot VM, devbox-image-test, from the newest
+#                               test image, with the live template's
+#                               devbox-config and a blank 10 GB data disk
+#                               (deleted with it)
+#   devbox-nixos-image log      its serial console
+#   devbox-nixos-image delete   delete the VM
 #
 # The test VM joins Teleport as the config's node name (devbox), so run it
 # only while the devbox is down.
@@ -20,29 +17,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 project=${DEVBOX_PROJECT:-pfenerty-cloudlab}
 zone=${DEVBOX_ZONE:-us-central1-a}
-bucket=gs://$project-devbox-images
-family=devbox-nixos
+family=devbox-nixos-test
 vm=devbox-image-test
 gc() { gcloud --project "$project" --quiet "$@"; }
-
-import() {
-  local run=${1:-} dir name f
-  if [ -z "$run" ]; then
-    run=$(gh run list --branch "$(git -C "$root" branch --show-current)" --workflow devbox-nixos.yml \
-      --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-  fi
-  [ -n "$run" ] || { echo "devbox-nixos-image: no successful build on this branch" >&2; exit 1; }
-  dir=$(mktemp -d)
-  trap 'rm -rf "$dir"' RETURN
-  gh run download "$run" -n devbox-nixos-image -D "$dir"
-  f=$(find "$dir" -name '*.raw.tar.gz' -print -quit)
-  name=devbox-image-nixos-$(date -u +%Y%m%d%H%M)
-  gcloud storage cp "$f" "$bucket/$name.raw.tar.gz"
-  gc compute images create "$name" --source-uri "$bucket/$name.raw.tar.gz" \
-    --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC \
-    --family "$family" --labels "lab=devbox-nixos-test,run=$run"
-  echo "$name (run $run)"
-}
 
 test_vm() {
   local cfg template
@@ -63,9 +40,8 @@ test_vm() {
 }
 
 case ${1:-} in
-  import) shift; import "$@" ;;
   test) test_vm ;;
   log) gc compute instances get-serial-port-output "$vm" --zone "$zone" ;;
   delete) gc compute instances delete "$vm" --zone "$zone" ;;
-  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
