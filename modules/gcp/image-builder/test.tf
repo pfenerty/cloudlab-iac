@@ -96,7 +96,10 @@ resource "google_storage_bucket_iam_member" "tester" {
 
   condition {
     title       = "test uploads only"
-    description = "Objects under test/"
-    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.images.name}/objects/test/\")"
+    description = "Objects under test/, and listing the bucket (gcloud storage cp lists first)"
+    expression = join(" || ", [
+      "resource.name == \"projects/_/buckets/${google_storage_bucket.images.name}\"",
+      "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.images.name}/objects/test/\")",
+    ])
   }
 }
