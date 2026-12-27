@@ -28,6 +28,8 @@ let
     runtimeInputs = [
       config.nix.package
       pkgs.coreutils
+      pkgs.gnugrep
+      config.systemd.package
     ];
     text = ''
       # devbox-rebuild: build this box's system from the flake with
@@ -40,7 +42,13 @@ let
         exit 0
       fi
       nix-env --profile /nix/var/nix/profiles/system --set "$out"
-      exec "$out/bin/switch-to-configuration" switch
+      "$out/bin/switch-to-configuration" switch
+      # At boot, multi-user.target is still on its way up (this runs as part
+      # of it), so the switch doesn't start the units the new system adds to
+      # it (Teleport, the tbots). Start whatever it wants now; running ones
+      # are left alone. --no-block: this unit is one of them.
+      mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
+      systemctl start --no-block "''${wants[@]}"
     '';
   };
 in

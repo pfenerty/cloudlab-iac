@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The NixOS devbox image (flake.nix) while it's being built up (lab-9v1.5):
+# take a CI build into GCE and boot a throwaway VM from it, with your gcloud
+# login.
+#
+#   devbox-nixos-image import [RUN]   the image from a devbox-nixos.yml run
+#                                     (default: the newest on this branch)
+#                                     into the devbox-nixos family
+#   devbox-nixos-image test           a spot VM, devbox-image-test, from the
+#                                     family's newest image, with the live
+#                                     template's devbox-config and no data disk
+#   devbox-nixos-image log            its serial console
+#   devbox-nixos-image delete         delete the VM
+#
+# The test VM joins Teleport as the config's node name (devbox), so run it
+# only while the devbox is down.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+project=${DEVBOX_PROJECT:-pfenerty-cloudlab}
+zone=${DEVBOX_ZONE:-us-central1-a}
+bucket=gs://$project-devbox-images
+family=devbox-nixos
+vm=devbox-image-test
+gc() { gcloud --project "$project" --quiet "$@"; }
+
+import() {
+  local run=${1:-} dir name f
+  if [ -z "$run" ]; then
+    run=$(gh run list --branch "$(git -C "$root" branch --show-current)" --workflow devbox-nixos.yml \
+      --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+  fi
+  [ -n "$run" ] || { echo "devbox-nixos-image: no successful build on this branch" >&2; exit 1; }
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' RETURN
+  gh run download "$run" -n devbox-nixos-image -D "$dir"
+  f=$(find "$dir" -name '*.raw.tar.gz' -print -quit)
+  name=devbox-image-nixos-$(date -u +%Y%m%d%H%M)
+  gcloud storage cp "$f" "$bucket/$name.raw.tar.gz"
+  gc compute images create "$name" --source-uri "$bucket/$name.raw.tar.gz" \
+    --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC \
+    --family "$family" --labels "lab=devbox-nixos-test,run=$run"
+  echo "$name (run $run)"
+}
+
+test_vm() {
+  local cfg template
+  cfg=$(mktemp)
+  trap 'rm -f "$cfg"' RETURN
+  template=$(cd "$root" && tofu output -raw workspace_instance_template)
+  gc compute instance-templates describe "$template" --format=json |
+    jq -r '.properties.metadata.items[] | select(.key == "devbox-config") | .value' >"$cfg"
+  [ -s "$cfg" ] || { echo "devbox-nixos-image: $template has no devbox-config" >&2; exit 1; }
+  gc compute instances create "$vm" --zone "$zone" --machine-type c4a-standard-2 \
+    --image-family "$family" --boot-disk-type hyperdisk-balanced --boot-disk-size 30GB \
+    --network-interface=subnet=devbox,nic-type=GVNIC \
+    --service-account "devbox@$project.iam.gserviceaccount.com" --scopes cloud-platform \
+    --provisioning-model SPOT --instance-termination-action DELETE \
+    --metadata block-project-ssh-keys=true --metadata-from-file "devbox-config=$cfg" \
+    --labels lab=devbox-nixos-test
+}
+
+case ${1:-} in
+  import) shift; import "$@" ;;
+  test) test_vm ;;
+  log) gc compute instances get-serial-port-output "$vm" --zone "$zone" ;;
+  delete) gc compute instances delete "$vm" --zone "$zone" ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
