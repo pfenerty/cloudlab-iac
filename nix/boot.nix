@@ -37,18 +37,23 @@ let
       export DEVBOX_CONFIG=/etc/devbox/config.json
       out=$(nix build --impure --no-link --print-out-paths \
         "path:${self}#nixosConfigurations.devbox.config.system.build.toplevel")
+      status=0
       if [ "$out" = "$(readlink -f /run/current-system)" ]; then
         echo "devbox-rebuild: already running $out"
-        exit 0
+      else
+        nix-env --profile /nix/var/nix/profiles/system --set "$out"
+        # Non-zero when any unit failed to (re)start: reported, but the rest
+        # still has to come up.
+        "$out/bin/switch-to-configuration" switch || status=$?
       fi
-      nix-env --profile /nix/var/nix/profiles/system --set "$out"
-      "$out/bin/switch-to-configuration" switch
       # At boot, multi-user.target is still on its way up (this runs as part
       # of it), so the switch doesn't start the units the new system adds to
-      # it (Teleport, the tbots). Start whatever it wants now; running ones
-      # are left alone. --no-block: this unit is one of them.
+      # it (Teleport, the tbots). Start whatever it wants, every time (a
+      # retry after a failed switch too); running ones are left alone.
+      # --no-block: this unit is one of them.
       mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
-      systemctl start --no-block "''${wants[@]}"
+      systemctl start --no-block "''${wants[@]}" || status=$?
+      exit "$status"
     '';
   };
 in

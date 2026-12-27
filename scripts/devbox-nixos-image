@@ -8,7 +8,8 @@
 #                                     into the devbox-nixos family
 #   devbox-nixos-image test           a spot VM, devbox-image-test, from the
 #                                     family's newest image, with the live
-#                                     template's devbox-config and no data disk
+#                                     template's devbox-config and a blank
+#                                     10 GB data disk (deleted with it)
 #   devbox-nixos-image log            its serial console
 #   devbox-nixos-image delete         delete the VM
 #
@@ -54,6 +55,7 @@ test_vm() {
   gc compute instances create "$vm" --zone "$zone" --machine-type c4a-standard-2 \
     --image-family "$family" --boot-disk-type hyperdisk-balanced --boot-disk-size 30GB \
     --network-interface=subnet=devbox,nic-type=GVNIC \
+    --create-disk=name=$vm-data,device-name=data,size=10GB,type=hyperdisk-balanced,auto-delete=yes \
     --service-account "devbox@$project.iam.gserviceaccount.com" --scopes cloud-platform \
     --provisioning-model SPOT --instance-termination-action DELETE \
     --metadata block-project-ssh-keys=true --metadata-from-file "devbox-config=$cfg" \
