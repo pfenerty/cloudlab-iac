@@ -12,10 +12,18 @@
 {
   description = "cloudlab-iac: the devbox host and tool";
 
+  # The OS from the stable release; the tools people and agents use (Claude
+  # Code, gh, gcloud, kubectl, ...: what devbox-base had) from unstable, as
+  # Flox's catalog gave them. Both pinned by flake.lock.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  inputs.nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      nixpkgs-unstable,
+    }:
     let
       systems = [
         "aarch64-linux"
@@ -40,7 +48,7 @@
 
       nixosConfigurations.devbox = nixpkgs.lib.nixosSystem {
         system = "aarch64-linux";
-        specialArgs = { inherit self nixpkgs; };
+        specialArgs = { inherit self nixpkgs nixpkgs-unstable; };
         modules = [ ./nix/host.nix ];
       };
 

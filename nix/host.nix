@@ -18,6 +18,8 @@
     ./teleport-node.nix
     ./idle.nix
     ./identities.nix
+    ./tools.nix
+    ./sessions.nix
   ];
 
   system.stateVersion = "26.11";
@@ -58,9 +60,5 @@
     trusted-users = [ "root" ];
   };
 
-  environment.systemPackages = with pkgs; [
-    git
-    jq
-    curl
-  ];
+  environment.systemPackages = [ pkgs.curl ];
 }

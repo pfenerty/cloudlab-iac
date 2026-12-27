@@ -18,6 +18,7 @@
   pkgs,
   self,
   nixpkgs,
+  nixpkgs-unstable,
   ...
 }:
 let
@@ -65,6 +66,9 @@ let
         ls -l /dev/disk/by-id/ 2>&1 || true
         for m in /sys/class/nvme/*/model; do echo "$m: $(cat "$m")"; done 2>&1 || true
       fi
+      # The hostname the new system names (the deployment's), now: the
+      # switch writes /etc/hostname but leaves the running one.
+      hostnamectl --transient hostname "$(cat /etc/hostname)" || true
       exit "$status"
     '';
   };
@@ -99,6 +103,7 @@ in
     system.extraDependencies = [
       self.outPath
       nixpkgs.outPath
+      nixpkgs-unstable.outPath
     ];
     # nixpkgs for nix-shell and `nix run nixpkgs#...`: the same pinned one.
     nix.registry.nixpkgs.flake = nixpkgs;
