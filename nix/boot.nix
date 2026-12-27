@@ -56,7 +56,7 @@ let
       mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
       for u in "''${wants[@]}"; do
         [ "$(systemctl show --property=LoadState --value "$u")" = loaded ] || continue
-        systemctl start --no-block "$u" || status=$?
+        systemctl start --no-block "$u" || echo "devbox-rebuild: couldn't start $u"
       done
       if [ "$status" != 0 ]; then
         # On the serial console, for a box nobody can reach yet.

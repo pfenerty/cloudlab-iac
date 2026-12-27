@@ -11,6 +11,10 @@
 #     (lab-xp8).
 #
 # Root (Teleport, the tbots, devbox-setup) keeps it.
+#
+# GCE's DNS resolver is the metadata server's address too (port 53), so
+# nobody blocked here may ask it directly: systemd-resolved does, as its own
+# user, and everyone else asks resolved on 127.0.0.53.
 { config, lib, ... }:
 let
   cfg = config.devbox.config;
@@ -19,6 +23,8 @@ let
   nixbld = toString config.ids.gids.nixbld;
 in
 {
+  services.resolved.enable = true;
+
   networking.nftables = {
     enable = true;
     tables.devbox-metadata = {
