@@ -54,7 +54,10 @@ publish() {
     --labels "$labels" || status=$?
   gcloud storage rm "$upload" || true
   [ "$status" = 0 ] || return "$status"
-  gc compute images list --no-standard-images --filter="family=$fam" \
+  # The family exactly: gcloud's = matches words, so family=devbox-nixos
+  # would also match devbox-nixos-test, and the old family=devbox matched
+  # both (that is how main's last Ubuntu run deleted the NixOS image).
+  gc compute images list --no-standard-images --filter="family~^$fam\$" \
     --sort-by=~creationTimestamp --format='value(name)' |
     tail -n +"$((keep + 1))" | xargs -r gcloud --project "$project" --quiet compute images delete
 }
