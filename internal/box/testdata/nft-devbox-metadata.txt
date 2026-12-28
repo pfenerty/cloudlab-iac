@@ -1,9 +1,0 @@
-table inet devbox-metadata {
-	chain output {
-		type filter hook output priority filter; policy accept;
-		ip daddr 169.254.169.254 meta skuid { 2000, 2001, 2002 } reject with icmp port-unreachable
-		ip6 daddr fd20:ce::254 meta skuid { 2000, 2001, 2002 } reject with icmpv6 port-unreachable
-		ip daddr 169.254.169.254 meta skgid 30000 reject with icmp port-unreachable
-		ip6 daddr fd20:ce::254 meta skgid 30000 reject with icmpv6 port-unreachable
-	}
-}

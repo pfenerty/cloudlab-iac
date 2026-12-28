@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 )
@@ -193,14 +192,19 @@ func TestCheckAsAgentFailures(t *testing.T) {
 	}
 }
 
-// nftListing is `nft list table inet devbox-metadata` on a NixOS box
-// (nix/metadata-firewall.nix, with the sample config's agents).
-func nftListing(t *testing.T) string {
-	data, err := os.ReadFile("testdata/nft-devbox-metadata.txt")
-	if err != nil {
-		t.Fatal(err)
+// nftListing is `nft list table inet devbox-metadata` as a NixOS box
+// prints it (nix/metadata-firewall.nix, with the sample config's agents).
+func nftListing(*testing.T) string {
+	return `table inet devbox-metadata {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ip daddr 169.254.169.254 meta skuid { 2000, 2001, 2002 } reject with icmp port-unreachable
+		ip6 daddr fd20:ce::254 meta skuid { 2000, 2001, 2002 } reject with icmpv6 port-unreachable
+		ip daddr 169.254.169.254 meta skgid 30000 reject with icmp port-unreachable
+		ip6 daddr fd20:ce::254 meta skgid 30000 reject with icmpv6 port-unreachable
 	}
-	return string(data)
+}
+`
 }
 
 func TestNftRejects(t *testing.T) {
