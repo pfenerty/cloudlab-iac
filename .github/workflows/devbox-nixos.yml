@@ -24,6 +24,7 @@ on:
       - cmd/**
       - internal/**
       - scripts/devbox-nixos-envs
+      - scripts/devbox-nixos-build-inputs
       - .github/workflows/devbox-nixos.yml
   workflow_dispatch:
 
@@ -55,17 +56,22 @@ jobs:
             extra-experimental-features = fetch-closure
             extra-substituters = https://cache.flox.dev?priority=50
             extra-trusted-public-keys = flox-cache-public-1:7F4OyH7ZCnFhcze3fJdfyXYLQw/aV7GEed86nQ7IsOs=
-      # The mapped repositories' Flox environments (nix/flox-envs.nix): their
-      # locks' paths, read anonymously (private repositories are skipped),
-      # substituted from cache.nixos.org, nothing activated.
+      # The paths the image carries beyond its system (nix/image-paths.nix).
+      # The mapped repositories' Flox environments: their locks' paths, read
+      # anonymously (private repositories are skipped), substituted from
+      # cache.nixos.org, nothing activated.
       - name: Repositories' environments
         env:
           DEVBOX_IMAGE_CONFIG: ${{ vars.DEVBOX_IMAGE_CONFIG }}
           GH_TOKEN: ""
         run: |
-          scripts/devbox-nixos-envs "$RUNNER_TEMP/envs.json"
-          jq -r '.repos[][]' "$RUNNER_TEMP/envs.json" | sort -u | xargs -r nix-store --realise >/dev/null
-          echo "DEVBOX_IMAGE_ENVS=$RUNNER_TEMP/envs.json" >>"$GITHUB_ENV"
+          scripts/devbox-nixos-envs "$RUNNER_TEMP/paths.json"
+          jq -r '.repos[][]' "$RUNNER_TEMP/paths.json" | sort -u | xargs -r nix-store --realise >/dev/null
+          echo "DEVBOX_IMAGE_PATHS=$RUNNER_TEMP/paths.json" >>"$GITHUB_ENV"
+      # What the boot rebuild would download to build a deployment's system
+      # (the sample config's) from the generic one.
+      - name: Boot rebuild's build inputs
+        run: scripts/devbox-nixos-build-inputs "$DEVBOX_IMAGE_PATHS" internal/config/testdata/sample.json
       - name: Build the image
         run: nix build -L --impure .#devbox-image
       - name: Image file

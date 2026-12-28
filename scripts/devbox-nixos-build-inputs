@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""What the NixOS image's boot rebuild would download, for the image to carry.
+
+    devbox-nixos-build-inputs PATHS.json CONFIG.json...
+
+At boot, devbox-rebuild builds the deployment's system (DEVBOX_CONFIG) from
+the flake the image carries. Most of it is the image's own system; what
+depends on the config (users, units, /etc, the system path...) is built on
+the box, and building it needs inputs the image doesn't hold (stdenv,
+lndir, texinfo, ...), which Nix would fetch from cache.nixos.org.
+
+This walks the build graph of the system each CONFIG gives, from the
+generic system (no config) this flake builds here: an output the generic
+system holds is there; a missing one cache.nixos.org serves would be
+downloaded, so it's listed; anything else is built on the box, so its own
+inputs are walked. The list goes into PATHS.json (nix/image-paths.nix) as
+build_inputs, and every path in it is realised here, ready for the image
+build. Evaluates with DEVBOX_IMAGE_PATHS=PATHS.json as the box will.
+
+Runs where aarch64-linux builds (CI's arm64 runner).
+"""
+
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+CACHE = "https://cache.nixos.org"
+TOPLEVEL = ".#nixosConfigurations.devbox.config.system.build.toplevel"
+STORE = "/nix/store/"
+
+
+def nix(*args, env=None):
+    return subprocess.run(["nix", *args], check=True, capture_output=True, text=True, env=env).stdout
+
+
+def full(p):
+    return p if p.startswith("/") else STORE + p
+
+
+def derivations(drv):
+    """drv's build graph: {drv path: {"outputs": {name: path}, "inputs": {drv: [outputs]}}}."""
+    shown = json.loads(nix("derivation", "show", "-r", drv))
+    shown = shown.get("derivations", shown)  # newer Nix wraps it
+    graph = {}
+    for d, v in shown.items():
+        outs = {n: full(o["path"]) for n, o in v.get("outputs", {}).items() if o.get("path")}
+        inputs = {}
+        for i, spec in v.get("inputDrvs", {}).items():
+            inputs[full(i)] = spec["outputs"] if isinstance(spec, dict) else spec
+        graph[full(d)] = {"outputs": outs, "inputs": inputs}
+    return graph
+
+
+def substitutable(path):
+    r = subprocess.run(["nix", "path-info", "--store", CACHE, path], capture_output=True)
+    return r.returncode == 0
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__.split("\n\n")[1])
+    paths_file, configs = os.path.abspath(sys.argv[1]), sys.argv[2:]
+    with open(paths_file) as f:
+        listing = json.load(f)
+    listing.pop("build_inputs", None)
+    with open(paths_file, "w") as f:
+        json.dump(listing, f)
+
+    env = dict(os.environ, DEVBOX_IMAGE_PATHS=paths_file)
+    env.pop("DEVBOX_CONFIG", None)
+    generic = nix("build", "--impure", "--no-link", "--print-out-paths", TOPLEVEL, env=env).strip()
+    present = set(nix("path-info", "--recursive", generic).split())
+    print(f"devbox-nixos-build-inputs: generic system {generic}: {len(present)} paths")
+
+    wanted, built, checked = set(), set(), {}
+    for config in configs:
+        cenv = dict(env, DEVBOX_CONFIG=os.path.abspath(config))
+        top = nix("eval", "--impure", "--raw", TOPLEVEL + ".drvPath", env=cenv).strip()
+        graph = derivations(top)
+        # Breadth first: decide every missing output of one level at once
+        # (substitutability is a network query each).
+        level, seen = {top: ["out"]}, set()
+        while level:
+            missing = {}
+            for d, outs in level.items():
+                for o in outs:
+                    p = graph[d]["outputs"].get(o)
+                    if p and p not in present and (d, o) not in seen:
+                        seen.add((d, o))
+                        missing[(d, o)] = p
+            todo = [p for p in set(missing.values()) if p not in checked]
+            with ThreadPoolExecutor(16) as pool:
+                for p, ok in zip(todo, pool.map(substitutable, todo)):
+                    checked[p] = ok
+            level = {}
+            for (d, o), p in missing.items():
+                if checked[p]:
+                    wanted.add(p)
+                    continue
+                built.add(d)
+                for i, ios in graph[d]["inputs"].items():
+                    level.setdefault(i, [])
+                    level[i] = sorted(set(level[i]) | set(ios))
+        print(f"devbox-nixos-build-inputs: {config}: {len(built)} derivations built on the box so far")
+
+    listing["build_inputs"] = sorted(wanted)
+    with open(paths_file, "w") as f:
+        json.dump(listing, f, indent=1)
+    if wanted:
+        subprocess.run(["nix-store", "--realise", *sorted(wanted)], check=True, stdout=subprocess.DEVNULL)
+        size = nix("path-info", "--closure-size", "--human-readable", *sorted(wanted))
+        print(size, end="")
+    print(f"devbox-nixos-build-inputs: {len(wanted)} build inputs listed in {paths_file}")
+
+
+if __name__ == "__main__":
+    main()

@@ -237,6 +237,7 @@ func healthyNixOS(t *testing.T) *fakeBox {
 	f.file("/run/current-system/nixos-version", "26.11.20261223.a70507a\n", 0o644)
 	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "active\n", nil)
 	f.answer("systemctl show -p Result --value devbox-setup.service", "success\n", nil)
+	f.answer("journalctl -b -u devbox-setup -o cat --no-pager", "devbox-rebuild: already running /nix/store/x-nixos-system\n", nil)
 	f.answer("nft list table inet devbox-metadata", nftListing(t), nil)
 	f.answer("getent group nixbld", "nixbld:x:30000:\n", nil)
 	f.answer("sudo -n -l -U dev /usr/bin/true", "", errExit1)
@@ -257,7 +258,7 @@ func TestCheckHealthyNixOS(t *testing.T) {
 	}
 	out := f.out.String()
 	for _, want := range []string{
-		"box\n  ok    boot setup finished\n  ok    NixOS 26.11.20261223.a70507a",
+		"box\n  ok    boot setup finished\n  ok    NixOS 26.11.20261223.a70507a\n  ok    boot rebuild downloaded nothing",
 		"ok    metadata firewall covers agents",
 		"ok    metadata firewall covers nixbld (30000)",
 		"ok    metadata firewall covers dev",
@@ -278,11 +279,16 @@ func TestCheckNixOSFailures(t *testing.T) {
 	f := healthyNixOS(t)
 	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "failed\n", nil)
 	f.answer("systemctl show -p Result --value devbox-setup.service", "exit-code\n", nil)
+	f.answer("journalctl -b -u devbox-setup -o cat --no-pager",
+		"copying path '/nix/store/a-lndir-1.0.5' from 'https://cache.nixos.org'...\n"+
+			"copying path '/nix/store/b-texinfo-7.2' from 'https://cache.nixos.org'...\n"+
+			"building '/nix/store/c-etc.drv'...\n", nil)
 	// agent-docs (2002) and dev left out; nixbld still covered.
 	f.answer("nft list table inet devbox-metadata", strings.ReplaceAll(nftListing(t), "{ 2000, 2001, 2002 }", "2001"), nil)
 	f.main("devbox-check")
 	for _, want := range []string{
 		"FAIL  boot setup: failed, exit-code (journalctl -u devbox-setup)",
+		"warn  boot rebuild downloaded 2 paths",
 		"FAIL  metadata firewall misses agents: agent-docs",
 		"ok    metadata firewall covers nixbld (30000)",
 		"FAIL  metadata firewall misses dev",
