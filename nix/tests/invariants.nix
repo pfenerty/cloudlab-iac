@@ -148,9 +148,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a fixed-output Nix build is refused it, whoever asks (lab-xp8)"):
         for u in ["dev", a_user]:
-            log = machine.fail(as_user(u, "nix-build --no-out-link /etc/devbox-test/metadata-probe.nix 2>&1"))
-            assert "PROBE=blocked-7" in log, f"{u}'s build: {log}"
-            assert "PROBE=reached" not in log, f"{u}'s build reached it"
+            build_log = machine.fail(as_user(u, "nix-build --no-out-link /etc/devbox-test/metadata-probe.nix 2>&1"))
+            assert "PROBE=blocked-7" in build_log, f"{u}'s build: {build_log}"
+            assert "PROBE=reached" not in build_log, f"{u}'s build reached it"
 
     with subtest("only root is a trusted Nix user (lab-xp8)"):
         out = machine.succeed("nix config show trusted-users").strip()
