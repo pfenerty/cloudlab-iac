@@ -97,11 +97,19 @@ jobs:
           exit "$status"
 
       - name: shellcheck (scripts)
-        # dockerd-rootless.sh is vendored unchanged from moby.
+        # dockerd-rootless.sh is vendored unchanged from moby. Scripts in
+        # other languages (by their #! line) are left to the next step.
         run: |
           git ls-files scripts 'modules/gcp/workspace/*.sh' \
             | grep -v '^modules/gcp/workspace/dockerd-rootless\.sh$' \
+            | while read -r f; do head -n1 "$f" | grep -q python || echo "$f"; done \
             | xargs shellcheck --severity=warning
+
+      - name: Python scripts compile
+        run: |
+          git ls-files scripts | while read -r f; do
+            if head -n1 "$f" | grep -q python; then python3 -m py_compile "$f" && echo "ok: $f"; fi
+          done
 
       - name: shellcheck (rendered boot script)
         run: scripts/check-boot-script
