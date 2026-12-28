@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,8 @@ import (
 )
 
 // requiredTools must resolve for every agent session; baseTools must come
-// from devbox-base (gh goes through the agents' wrapper, which runs it).
+// from devbox-base, or on NixOS from the system (gh goes through the agents'
+// wrapper, which runs it).
 var (
 	requiredTools = []string{"flox", "git", "gh", "claude", "bd", "kubectl", "tkn", "flux", "gcloud", "repomix", "jq"}
 	baseTools     = []string{"git", "claude", "bd", "kubectl", "tkn", "flux", "gcloud", "repomix", "jq"}
@@ -26,6 +28,33 @@ var (
 
 // devClaudePath is dev's claude: the hand-off to devbox-agent.
 const devClaudePath = "/usr/local/lib/devbox/dev-bin/claude"
+
+// systemBin is where the NixOS image's packages are on PATH.
+const systemBin = "/run/current-system/sw/bin/"
+
+// nixOS reports whether this box runs the NixOS image (docs/adr/0001)
+// rather than Ubuntu and its boot script.
+func (b *Box) nixOS() bool {
+	_, err := os.Stat(b.Path("/etc/NIXOS"))
+	return err == nil
+}
+
+// bootUnit is the unit that sets the box up at boot: the NixOS image's
+// devbox-setup, or Ubuntu's startup script.
+func (b *Box) bootUnit() string {
+	if b.nixOS() {
+		return "devbox-setup.service"
+	}
+	return "google-startup-scripts.service"
+}
+
+// toolSource names where the agents' tools come from, for repair hints.
+func (b *Box) toolSource() string {
+	if b.nixOS() {
+		return "the image"
+	}
+	return "devbox-base"
+}
 
 // report prints ok / warn / FAIL lines and counts them.
 type report struct {
@@ -81,7 +110,7 @@ func Check(ctx context.Context, b *Box, args []string) error {
 	}
 	if len(args) > 0 && args[0] == "--wait" {
 		for range 120 {
-			if b.unitProp(ctx, "google-startup-scripts.service", "ActiveState") != "activating" {
+			if b.unitProp(ctx, b.bootUnit(), "ActiveState") != "activating" {
 				break
 			}
 			b.Sleep(10 * time.Second)
@@ -120,15 +149,26 @@ func (b *Box) unitProp(ctx context.Context, unit, prop string) string {
 }
 
 func (b *Box) checkBox(ctx context.Context, r *report) {
-	state := b.unitProp(ctx, "google-startup-scripts.service", "ActiveState")
-	result := b.unitProp(ctx, "google-startup-scripts.service", "Result")
+	unit, what := b.bootUnit(), "boot script"
+	if b.nixOS() {
+		what = "boot setup"
+	}
+	state := b.unitProp(ctx, unit, "ActiveState")
+	result := b.unitProp(ctx, unit, "Result")
 	switch {
-	case state == "inactive" && result == "success":
-		r.ok("boot script finished")
+	// devbox-setup stays active once done (RemainAfterExit); the startup
+	// script goes inactive.
+	case (state == "inactive" || state == "active" && b.nixOS()) && result == "success":
+		r.ok("%s finished", what)
 	case state == "activating":
-		r.fail("boot script still running (try devbox-check --wait)")
+		r.fail("%s still running (try devbox-check --wait)", what)
 	default:
-		r.fail("boot script: %s, %s (journalctl -u google-startup-scripts)", state, result)
+		r.fail("%s: %s, %s (journalctl -u %s)", what, state, result, strings.TrimSuffix(unit, ".service"))
+	}
+	if b.nixOS() {
+		if v, err := os.ReadFile(b.Path("/run/current-system/nixos-version")); err == nil {
+			r.ok("NixOS %s", strings.TrimSpace(string(v)))
+		}
 	}
 
 	// The devbox image should leave nothing to install.
@@ -160,21 +200,10 @@ func (b *Box) checkBox(ctx context.Context, r *report) {
 			nixbld = f[2]
 		}
 	}
-	for _, g := range []string{"agents", nixbld} {
-		label := g
-		if g != "agents" {
-			label = "nixbld (" + g + ")"
-		}
-		if b.metadataRule(ctx, "--gid-owner", g, "--suppl-groups") {
-			r.ok("metadata firewall covers %s", label)
-		} else {
-			r.fail("metadata firewall misses %s", label)
-		}
-	}
-	if b.metadataRule(ctx, "--uid-owner", strconv.Itoa(config.DevUID)) {
-		r.ok("metadata firewall covers dev")
+	if b.nixOS() {
+		b.checkNftFirewall(ctx, r, nixbld)
 	} else {
-		r.fail("metadata firewall misses dev")
+		b.checkIptablesFirewall(ctx, r, nixbld)
 	}
 
 	// dev isn't root: sudo as root for nothing but devbox-check, and neither
@@ -241,6 +270,110 @@ func (b *Box) checkBox(ctx context.Context, r *report) {
 	} else {
 		r.warn("Nix not installed (yet?)")
 	}
+}
+
+// checkIptablesFirewall: Ubuntu's boot script's iptables rules keep the
+// agents (by supplementary group), Nix's build users and dev off the
+// metadata server.
+func (b *Box) checkIptablesFirewall(ctx context.Context, r *report, nixbld string) {
+	for _, g := range []string{"agents", nixbld} {
+		label := g
+		if g != "agents" {
+			label = "nixbld (" + g + ")"
+		}
+		if b.metadataRule(ctx, "--gid-owner", g, "--suppl-groups") {
+			r.ok("metadata firewall covers %s", label)
+		} else {
+			r.fail("metadata firewall misses %s", label)
+		}
+	}
+	if b.metadataRule(ctx, "--uid-owner", strconv.Itoa(config.DevUID)) {
+		r.ok("metadata firewall covers dev")
+	} else {
+		r.fail("metadata firewall misses dev")
+	}
+}
+
+// checkNftFirewall: the NixOS image's devbox-metadata table
+// (nix/metadata-firewall.nix) rejects the metadata server, over IPv4 and
+// IPv6, for dev and each agent by UID (nftables can't match supplementary
+// groups) and for Nix's build users by their primary group.
+func (b *Box) checkNftFirewall(ctx context.Context, r *report, nixbld string) {
+	out, err := b.Output(ctx, Cmd{Name: "nft", Args: []string{"list", "table", "inet", "devbox-metadata"}, Stderr: io.Discard})
+	if err != nil {
+		r.fail("metadata firewall: no nftables table devbox-metadata")
+		return
+	}
+	uids, gids := nftRejects(string(out), "skuid"), nftRejects(string(out), "skgid")
+	var missed []string
+	if cfg, err := b.Config(); err == nil {
+		for _, name := range cfg.AgentNames() {
+			a := cfg.Agents[name]
+			if !uids[strconv.Itoa(a.UID)] && !uids[a.User] {
+				missed = append(missed, a.User)
+			}
+		}
+	}
+	if len(missed) == 0 {
+		r.ok("metadata firewall covers agents")
+	} else {
+		r.fail("metadata firewall misses agents: %s", strings.Join(missed, " "))
+	}
+	if gids[nixbld] || gids["nixbld"] {
+		r.ok("metadata firewall covers nixbld (%s)", nixbld)
+	} else {
+		r.fail("metadata firewall misses nixbld (%s)", nixbld)
+	}
+	if uids[strconv.Itoa(config.DevUID)] || uids["dev"] {
+		r.ok("metadata firewall covers dev")
+	} else {
+		r.fail("metadata firewall misses dev")
+	}
+}
+
+// nftRejects is the set of owners after "meta KEY" (UIDs or GIDs, as
+// numbers or names) that an `nft list` listing rejects the metadata server
+// for, over both IPv4 and IPv6.
+func nftRejects(listing, key string) map[string]bool {
+	v4, v6 := map[string]bool{}, map[string]bool{}
+	for _, line := range strings.Split(listing, "\n") {
+		f := strings.Fields(line)
+		if !slices.Contains(f, "reject") {
+			continue
+		}
+		var into map[string]bool
+		switch {
+		case strings.Contains(line, "ip daddr 169.254.169.254 "):
+			into = v4
+		case strings.Contains(line, "ip6 daddr fd20:ce::254 "):
+			into = v6
+		default:
+			continue
+		}
+		for i := 0; i+2 < len(f); i++ {
+			if f[i] != "meta" || f[i+1] != key {
+				continue
+			}
+			if f[i+2] != "{" {
+				into[f[i+2]] = true
+				break
+			}
+			for _, w := range f[i+3:] {
+				if w == "}" {
+					break
+				}
+				into[strings.TrimSuffix(w, ",")] = true
+			}
+			break
+		}
+	}
+	both := map[string]bool{}
+	for k := range v4 {
+		if v6[k] {
+			both[k] = true
+		}
+	}
+	return both
 }
 
 // metadataRule reports whether iptables and ip6tables both refuse the
@@ -393,7 +526,7 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	if _, err := os.Lstat(b.Path(kubeconfig)); err != nil {
 		r.ok("Kubernetes: none for this identity")
 	} else if b.which("kubectl") == "" {
-		r.fail("Kubernetes: kubectl not on PATH (devbox-base)")
+		r.fail("Kubernetes: kubectl not on PATH (%s)", b.toolSource())
 	} else {
 		canI := func(what string) string {
 			out, _ := b.Output(ctx, Cmd{Name: "devbox-agent-env", Args: []string{"kubectl", "auth", "can-i", "get", what, "-A"}, Env: hostileEnv(b.Environ), Stderr: io.Discard})
@@ -411,9 +544,15 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	// own user and network namespaces, as Claude's Bash runs it.
 	switch {
 	case b.which("bwrap") == "" || b.which("socat") == "":
-		r.fail("Claude sandbox: bubblewrap or socat missing (devbox-packages)")
+		if b.nixOS() {
+			r.fail("Claude sandbox: bubblewrap or socat missing (nix/tools.nix)")
+		} else {
+			r.fail("Claude sandbox: bubblewrap or socat missing (devbox-packages)")
+		}
 	case b.Quiet(ctx, "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--die-with-parent", "true"):
 		r.ok("Claude sandbox: bubblewrap works for %s", b.User.Name)
+	case b.nixOS():
+		r.fail("Claude sandbox: bubblewrap can't start for %s", b.User.Name)
 	default:
 		r.fail("Claude sandbox: bubblewrap can't start for %s (AppArmor? /etc/apparmor.d/devbox-bwrap)", b.User.Name)
 	}
@@ -429,15 +568,19 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	} else {
 		r.fail("tools missing: %s", strings.Join(missing, " "))
 	}
+	from := "/.local/state/devbox-base/.flox/"
+	if b.nixOS() {
+		from = systemBin
+	}
 	for _, t := range baseTools {
-		if !strings.Contains(b.which(t), "/.local/state/devbox-base/.flox/") {
+		if !strings.Contains(b.which(t), from) {
 			elsewhere = append(elsewhere, t)
 		}
 	}
 	if len(elsewhere) == 0 {
-		r.ok("tools come from devbox-base")
+		r.ok("tools come from %s", b.toolSource())
 	} else {
-		r.fail("not from devbox-base: %s", strings.Join(elsewhere, " "))
+		r.fail("not from %s: %s", b.toolSource(), strings.Join(elsewhere, " "))
 	}
 	return nil
 }
