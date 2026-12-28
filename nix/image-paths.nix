@@ -14,21 +14,24 @@
 # --impure, and every path in it already in the store: CI substitutes them
 # first). The system links the list in, and devbox-rebuild passes it on, so
 # the system each boot builds keeps the same paths.
-{
-  lib,
-  pkgs,
-  ...
-}:
+{ lib, ... }:
 let
   file = builtins.getEnv "DEVBOX_IMAGE_PATHS";
-  list = if file == "" then null else lib.importJSON file;
+  # Its text only: on the box the list is the system's own copy, a store
+  # path whose string would carry that path's references along.
+  list =
+    if file == "" then
+      null
+    else
+      builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.readFile file));
   paths =
     if list == null then
       [ ]
     else
       lib.unique (lib.concatLists (lib.attrValues (list.repos or { })) ++ list.build_inputs or [ ]);
-  # The list itself, without references: extraDependencies roots the paths.
-  copy = pkgs.writeText "devbox-image-paths.json" (builtins.toJSON list);
+  # The list itself, without references (toFile builds nothing, so nothing
+  # it names becomes one): extraDependencies roots the paths.
+  copy = builtins.toFile "devbox-image-paths.json" (builtins.toJSON list);
 in
 {
   assertions = lib.optional (list != null) {
