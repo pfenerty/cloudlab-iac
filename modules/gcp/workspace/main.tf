@@ -269,14 +269,13 @@ resource "google_compute_instance_template" "this" {
     enable_integrity_monitoring = true
   }
 
-  metadata = {
+  # The devbox tool's config (config.tf) for both images; the boot script
+  # only for Ubuntu (the NixOS image's devbox-setup reads devbox-config).
+  metadata = merge({
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
-    startup-script         = local.startup_script
-    # The devbox tool's config (config.tf); the boot script doesn't read it
-    # yet (lab-9v1.4).
-    devbox-config = local.devbox_config
-  }
+    devbox-config          = local.devbox_config
+  }, var.nixos_image ? {} : { startup-script = local.startup_script })
 
   # A new template replaces the old one; the next VM scripts/devbox creates
   # uses it. A running VM is never touched.

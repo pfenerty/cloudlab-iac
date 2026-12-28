@@ -57,7 +57,7 @@ No modules.
 | github\_repository | OWNER/REPO whose workflow builds the images. | `string` | n/a | yes |
 | github\_repository\_id | That repository's numeric ID: names can be reused after a rename or deletion, IDs can't. | `number` | n/a | yes |
 | github\_test\_workflow | The workflow file whose pull request runs may make throwaway test images (test.tf). | `string` | `".github/workflows/devbox-nixos.yml"` | no |
-| github\_workflow | The workflow file allowed to act as the builder, and only from the default branch. | `string` | `".github/workflows/devbox-image.yml"` | no |
+| github\_workflows | The workflow files allowed to act as the builder, and only from github\_branch: the Ubuntu image's and the NixOS image's, until the cut-over retires the first. | `list(string)` | <pre>[<br/>  ".github/workflows/devbox-image.yml",<br/>  ".github/workflows/devbox-nixos.yml"<br/>]</pre> | no |
 | labels | Labels for the images bucket. | `map(string)` | `{}` | no |
 | name\_prefix | The builder may create and delete only instances, disks and images whose names start with this (scripts/devbox-image names them so). | `string` | `"devbox-image-"` | no |
 | pool\_id | Workload Identity pool ID for GitHub Actions. A deleted pool blocks its ID for 30 days. | `string` | `"github-actions"` | no |

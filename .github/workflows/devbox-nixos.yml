@@ -1,19 +1,42 @@
 # Builds the NixOS devbox image (flake.nix, docs/adr/0001) on an arm64
-# runner, natively: the flake's aarch64-linux googleComputeImage. On pull
-# requests it then makes it a throwaway GCE image, devbox-image-test-RUN in
-# the devbox-nixos-test family, for scripts/devbox-nixos-image test to boot.
-# No template ever boots that family.
+# runner, natively: the flake's aarch64-linux googleComputeImage, carrying
+# the mapped repositories' Flox environments and its boot rebuild's build
+# inputs (nix/image-paths.nix).
 #
-# It acts in Google Cloud as the image tester (modules/gcp/image-builder/
+# On pull requests it then makes it a throwaway GCE image,
+# devbox-image-test-RUN in the devbox-nixos-test family, for
+# scripts/devbox-nixos-image test to boot; no template ever boots that
+# family. It acts there as the image tester (modules/gcp/image-builder/
 # test.tf), which can only make and delete test images and test/ uploads:
-# branch code runs here. Nothing piles up: the upload is deleted once the
-# image exists, and only the newest two test images are kept.
+# branch code runs here.
 #
-# Building and publishing from main, through the image builder's identity,
-# comes with the cut-over (lab-9v1.5.7).
+# On main (pushes that change what goes in, weekly for the repositories'
+# updates, and on demand) it publishes devbox-image-nixos-RUN into the
+# DEVBOX_NIXOS_IMAGE_FAMILY family as the image builder, which trusts this
+# workflow on main only.
+#
+# Nothing piles up: each upload is deleted once its image exists, and only
+# the newest two test images and three published ones are kept.
 name: devbox nixos image
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - go.mod
+      - go.sum
+      - cmd/**
+      - internal/**
+      - scripts/devbox-nixos-envs
+      - scripts/devbox-nixos-build-inputs
+      - scripts/devbox-nixos-image
+      - .github/workflows/devbox-nixos.yml
+  # Weekly, for the mapped repositories' environment updates.
+  schedule:
+    - cron: "41 7 * * 1"
   pull_request:
     paths:
       - flake.nix
@@ -25,6 +48,7 @@ on:
       - internal/**
       - scripts/devbox-nixos-envs
       - scripts/devbox-nixos-build-inputs
+      - scripts/devbox-nixos-image
       - .github/workflows/devbox-nixos.yml
   workflow_dispatch:
 
@@ -32,9 +56,10 @@ permissions:
   contents: read
   id-token: write
 
+# A pull request's newer push cancels its older run; main's publishes queue.
 concurrency:
   group: devbox-nixos-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -81,13 +106,21 @@ jobs:
           [ -n "$f" ] || { echo "no image in result/" >&2; exit 1; }
           ls -lh "$f"
           echo "path=$f" >>"$GITHUB_OUTPUT"
+      # Pull requests: a throwaway test image, as the weak test identity.
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         if: github.event_name == 'pull_request'
         with:
           workload_identity_provider: ${{ vars.DEVBOX_TEST_IMAGE_WIF_PROVIDER }}
           service_account: ${{ vars.DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT }}
+      # main: the devbox-nixos image, as the image builder (which trusts
+      # this workflow on main only).
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          workload_identity_provider: ${{ vars.DEVBOX_IMAGE_WIF_PROVIDER }}
+          service_account: ${{ vars.DEVBOX_IMAGE_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
       - name: Make it a test image
         if: github.event_name == 'pull_request'
         env:
@@ -98,19 +131,24 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           project=${SERVICE_ACCOUNT#*@}
-          project=${project%%.*}
+          export DEVBOX_PROJECT=${project%%.*}
           name=devbox-image-test-$RUN
-          upload=gs://$BUCKET/test/$name.raw.tar.gz
-          gcloud storage cp "$IMAGE_FILE" "$upload"
-          status=0
-          gcloud --project "$project" --quiet compute images create "$name" \
-            --source-uri "$upload" --family devbox-nixos-test \
-            --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC \
-            --labels "lab=devbox-nixos-test,pr=$PR" || status=$?
-          gcloud storage rm "$upload" || true
-          [ "$status" = 0 ] || exit "$status"
-          # Keep the newest two.
-          gcloud --project "$project" compute images list --no-standard-images \
-            --filter='family=devbox-nixos-test' --sort-by=~creationTimestamp --format='value(name)' |
-            tail -n +3 | xargs -r gcloud --project "$project" --quiet compute images delete
+          scripts/devbox-nixos-image publish "$IMAGE_FILE" "$name" devbox-nixos-test 2 \
+            "gs://$BUCKET/test/$name.raw.tar.gz" "lab=devbox-nixos-test,pr=$PR"
           echo "### Test image: \`$name\`" >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish the image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE_FILE: ${{ steps.image.outputs.path }}
+          BUCKET: ${{ vars.DEVBOX_NIXOS_IMAGE_BUCKET }}
+          FAMILY: ${{ vars.DEVBOX_NIXOS_IMAGE_FAMILY }}
+          SERVICE_ACCOUNT: ${{ vars.DEVBOX_IMAGE_SERVICE_ACCOUNT }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          project=${SERVICE_ACCOUNT#*@}
+          export DEVBOX_PROJECT=${project%%.*}
+          name=devbox-image-nixos-$RUN
+          scripts/devbox-nixos-image publish "$IMAGE_FILE" "$name" "$FAMILY" 3 \
+            "gs://$BUCKET/$name.raw.tar.gz" "lab=$FAMILY,commit=${SHA:0:12}"
+          echo "### Published \`$name\` to family \`$FAMILY\`" >>"$GITHUB_STEP_SUMMARY"

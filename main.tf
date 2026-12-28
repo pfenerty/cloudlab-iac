@@ -67,6 +67,10 @@ module "image_builder" {
 
 locals {
   devbox_image_family = "devbox"
+  # The NixOS image's family (.github/workflows/devbox-nixos.yml publishes
+  # into it from main). Nothing boots it yet: the workspace switches with
+  # nixos_image = true and image = this family (lab-9v1.7).
+  devbox_nixos_image_family = "devbox-nixos"
   # scripts/devbox-image's settings, so the image matches the template.
   devbox_image_config = merge(module.workspace.image_build, {
     project = local.project_id

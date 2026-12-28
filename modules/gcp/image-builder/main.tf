@@ -1,9 +1,10 @@
-# Who builds the devbox image (scripts/devbox-image): one GitHub Actions
-# workflow, on one branch of one repository, through Workload Identity
-# Federation. No key anywhere.
+# Who builds the devbox images (scripts/devbox-image, and the NixOS image's
+# .github/workflows/devbox-nixos.yml): those GitHub Actions workflows, on one
+# branch of one repository, through Workload Identity Federation. No key
+# anywhere.
 #
 # GitHub signs each job's OIDC token; Google accepts it only from that
-# repository (by ID), that workflow file and that branch, and lets only
+# repository (by ID), those workflow files and that branch, and lets only
 # those runs act as the builder service account. The account's role covers
 # making a VM, waiting on it and turning its disk into an image, and an IAM
 # condition limits it to instances, disks and images named name_prefix*: it
@@ -11,7 +12,7 @@
 # itself runs with no service account.
 
 locals {
-  workflow_ref = "${var.github_repository}/${var.github_workflow}@refs/heads/${var.github_branch}"
+  workflow_refs = [for w in var.github_workflows : "${var.github_repository}/${w}@refs/heads/${var.github_branch}"]
 }
 
 # A deleted pool or provider lingers for 30 days and blocks its ID from reuse.
@@ -28,7 +29,7 @@ resource "google_iam_workload_identity_pool_provider" "devbox_image" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "devbox-image"
   display_name                       = "devbox image workflow"
-  description                        = "${local.workflow_ref} only"
+  description                        = "${join(", ", var.github_workflows)} on ${var.github_branch} only"
 
   attribute_mapping = {
     "google.subject"          = "assertion.sub"
@@ -38,7 +39,7 @@ resource "google_iam_workload_identity_pool_provider" "devbox_image" {
   attribute_condition = join(" && ", [
     "assertion.repository_id == \"${var.github_repository_id}\"",
     "assertion.ref == \"refs/heads/${var.github_branch}\"",
-    "assertion.job_workflow_ref == \"${local.workflow_ref}\"",
+    "assertion.job_workflow_ref in ${jsonencode(local.workflow_refs)}",
   ])
 
   oidc {
@@ -50,7 +51,7 @@ resource "google_service_account" "builder" {
   project      = var.project_id
   account_id   = "devbox-image-builder"
   display_name = "devbox image builder"
-  description  = "Builds the devbox image; acted as only by ${local.workflow_ref}"
+  description  = "Builds the devbox images; acted as only by ${join(", ", var.github_workflows)} on ${var.github_branch}"
 }
 
 resource "google_service_account_iam_member" "workflow" {

@@ -109,6 +109,17 @@ build. What stays is the store: root roots the packages in
 `/nix/var/nix/gcroots/devbox-image`, taking only the environments'
 `.flox/run` links that name a valid store path.
 
+### The NixOS image (being built up: lab-9v1.5)
+
+Its successor ([ADR 0001](../../../docs/adr/0001-devbox-v2-host-layer-tool-and-config.md))
+is a NixOS image built from the repository's flake: the same workflow builds
+it for pull requests as throwaway test images, and publishes it from main to
+the `devbox-nixos` family (`.github/workflows/devbox-nixos.yml`, as the same
+builder). It sets itself up from `devbox-config` at boot, with no boot
+script: `nixos_image = true` (with `image` set to that family) drops the
+template's `startup-script`. Nothing boots it yet; the workspace switches
+over in lab-9v1.7.
+
 ## Idle cost
 
 What the lab costs a month with the devbox off (it powers itself off when
