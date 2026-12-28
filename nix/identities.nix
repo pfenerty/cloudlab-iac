@@ -201,6 +201,7 @@ let
     after = [
       "network-online.target"
       "home.mount"
+      "devbox-homes.service"
       "devbox-setup.service"
     ];
     serviceConfig = {

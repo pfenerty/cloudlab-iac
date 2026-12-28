@@ -79,13 +79,33 @@ in
   ) agents;
 
   # The homes, on the data disk. NixOS makes them at activation, before
-  # /home is bound onto the disk, so a blank disk would hide them: tmpfiles
-  # runs after the mounts, makes any that's missing and, since the disk
-  # outlives any one VM, holds each to its owner alone on every boot.
+  # /home is bound onto the disk, so a blank disk would hide them; and
+  # boot's own tmpfiles pass doesn't wait for /home (nofail). devbox-homes
+  # applies these rules once /home is there (or isn't): it makes any home
+  # that's missing and, since the disk outlives any one VM, holds each to
+  # its owner alone. Before anything runs as their users.
   systemd.tmpfiles.rules = [
     "d /home/dev 0750 dev dev -"
   ]
   ++ lib.mapAttrsToList (_: a: "d ${a.home} 0750 ${a.user} ${a.user} -") agents;
+  systemd.services.devbox-homes = {
+    description = "Make the homes on the data disk";
+    wantedBy = [ "multi-user.target" ];
+    after = [
+      "home.mount"
+      "local-fs.target"
+    ];
+    before = [
+      "systemd-user-sessions.service"
+      "user@2000.service"
+    ]
+    ++ lib.mapAttrsToList (_: a: "user@${toString a.uid}.service") agents;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${config.systemd.package}/bin/systemd-tmpfiles --create --prefix=/home";
+    };
+  };
 
   programs.zsh.enable = devShell == pkgs.zsh || agentShell == pkgs.zsh;
 

@@ -114,6 +114,7 @@ pkgs.testers.runNixOSTest {
 
     machine.wait_for_unit("multi-user.target")
     machine.wait_until_succeeds("mountpoint -q /home")
+    machine.wait_for_unit("devbox-homes.service")
 
     with subtest("homes are on the data disk and their owners' alone"):
         for u in ["dev"] + agent_users:

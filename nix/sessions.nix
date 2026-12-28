@@ -95,6 +95,7 @@ let
     wantedBy = [ "multi-user.target" ];
     after = [
       "home.mount"
+      "devbox-homes.service"
       "devbox-setup.service"
     ];
     before = [ "user@${toString uid}.service" ];
