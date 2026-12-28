@@ -56,7 +56,7 @@ locals {
   # GitHub Actions (app 15368) can report them, so a commit status posted by
   # anything else doesn't count.
   required_checks = {
-    "cloudlab-iac" = ["checks"] # .github/workflows/checks.yml
+    "cloudlab-iac" = ["checks", "invariants"] # .github/workflows/checks.yml
   }
 }
 
