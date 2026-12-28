@@ -27,7 +27,7 @@ login, and to the box through tsh.
 document ([`config.tf`](config.tf)) that tells the devbox tool everything about
 this deployment, in the template's metadata. Its schema is the tool's
 (`internal/config`); `scripts/check-devbox-config` keeps them in step. The VM
-doesn't read it yet: the on-box helpers move to it in lab-9v1.4.
+reads it at boot and configures itself from it ([the image](#the-image)).
 
 The VM powers itself off after `idle_minutes` (default 30) of idleness, and
 the next `devbox up` replaces it with a fresh VM from the current template.
@@ -41,7 +41,7 @@ A spot preemption does the same. To hold it up through a long unattended job,
 |-------|-----|
 | A VPC network and subnet | Isolation. Nothing peers with it |
 | One firewall rule: SSH from the IAP range | Break-glass only. Teleport sessions ride the VM's outbound tunnel and need no rule |
-| An instance template: `c4a-standard-8` (8 Axion Arm vCPUs, 32 GB), Spot, Ubuntu 24.04 arm64, Shielded VM, OS Login | What `devbox up` creates the VM from. The VM itself is not in Terraform state |
+| An instance template: `c4a-standard-8` (8 Axion Arm vCPUs, 32 GB), Spot, the NixOS devbox image, Shielded VM, OS Login, the devbox-config in its metadata | What `devbox up` creates the VM from. The VM itself is not in Terraform state |
 | A 200 GB Hyperdisk Balanced data disk, daily snapshots kept 7 days | `/home`, Docker's data root, the Teleport node identity. `prevent_destroy` |
 | A service account | The identity the Teleport GCP join token admits. Logging and monitoring only |
 
@@ -62,63 +62,50 @@ not during it: the box holds no GitHub credential of yours.
 
 | Persists (data disk) | Rebuilt with every VM |
 |---|---|
-| `/home` (repos, `~/.claude`, gh/git config, dotfiles) | The OS and its packages (from the devbox image) |
+| `/home` (repos, `~/.claude`, gh/git config, dotfiles) | The OS, its packages and configuration (the devbox image, rebuilt with the deployment's config at boot) |
 | Docker images, volumes, build cache (`~/.local/share/docker` for dev and agents; `/data/docker` for devbox-admin's rootful daemon) | `/nix`: the Nix store (from the devbox image) |
 | The Teleport node's identity (`/data/teleport`) | Anything outside `/home` you changed by hand |
 
-`/nix` can't persist: Flox's installer refuses an existing store, and its
-cleanup then empties `/nix`. The devbox image pre-loads it instead.
+The store lives on the boot disk, so each VM starts from the image's: what
+a repository's environment adds since the image was built is fetched again
+by the next VM.
 
 ## The image
 
-VMs boot from the newest image in the `devbox` family: stock Ubuntu with
-Docker, Teleport and tbot, Flox, gh and zsh installed, and a Nix store holding
-devbox-base and every mapped repository's Flox environment (the template's
-`checkouts`, plus each identity's repos). Entering a repo's environment
-downloads nothing, unless its lock changed since the image was built.
+VMs boot from the newest image in the `devbox-nixos` family: NixOS, built
+from the repository's flake ([ADR 0001](../../../docs/adr/0001-devbox-v2-host-layer-tool-and-config.md),
+[`flake.nix`](../../../flake.nix), [`nix/`](../../../nix)). The tools
+(Claude Code, gh, gcloud, kubectl, Flox, ...), Docker, Teleport, the users,
+the metadata firewall and every on-box helper (the devbox tool's
+multi-call binary) are Nix modules. Its store also holds every mapped
+repository's Flox environment (the template's `checkouts`, plus each
+identity's repos), so entering one downloads nothing unless its lock
+changed since the image was built.
 
-```sh
-scripts/devbox-image build   # build one now (from the Mac, gcloud logged in)
-scripts/devbox-image list    # the family, newest first; the newest 3 are kept
-```
+The image is generic: it knows nothing of a deployment. The template hands
+it the deployment as `devbox-config` (config.tf) in the VM's metadata, not a
+script. At boot, `devbox-setup` writes that to `/etc/devbox/config.json`,
+and the box rebuilds itself from the flake it carries with the file read in
+(`nix/boot.nix`): users, tbots, Teleport and the rest come from the config.
+The image also carries what that rebuild needs, so it downloads nothing;
+`devbox check` warns if it did.
 
-[`devbox-packages.sh`](devbox-packages.sh) lists the system packages. The
-image build runs it, and so does every boot, which then installs only what the
-image lacks: on stock Ubuntu, everything. `devbox check` warns when a boot had
-to install anything (no image, or one older than the template, such as after a
-Teleport upgrade).
-
-GitHub Actions builds the image (`.github/workflows/devbox-image.yml`) when
-devbox-base, `devbox-packages.sh` or the build scripts change on main, every
-Monday (Ubuntu's updates, and the repositories' locks), and on demand. It
+GitHub Actions builds the image on arm64 (`.github/workflows/devbox-nixos.yml`)
+when what goes in changes on main, every Monday (the repositories' locks),
+and on demand, and publishes it into the family, keeping the newest 3. It
 acts in Google Cloud as `devbox-image-builder`, through Workload Identity
 Federation, trusted only for that workflow on main
-([`../image-builder`](../image-builder)), and can touch only instances, disks
-and images named `devbox-image-*`. The build VM has no service account.
-Actions reads only public repositories' locks; a build from the Mac also
-reads the private ones gh can.
+([`../image-builder`](../image-builder)), and can touch only images named
+`devbox-image-*`. Pull requests build it too, as throwaway images in
+`devbox-nixos-test` (the newest 2 kept) made by a weaker identity, which
+`scripts/devbox-nixos-image test` boots with the live config. Actions reads
+only public repositories' locks.
 
-A repository's environment comes from its default branch, and activating it
-runs its hooks, so the build doesn't activate them as root. Each one
-activates as `devbox-image-env`, a throwaway unprivileged user cut off from
-the metadata server, in a transient systemd unit with no privilege gain, a
-read-only `/usr` and `/etc` and a private `/tmp`, killed whole when
-activation ends. The user, its home, its copies of the environments and
-every file it owns are then deleted; a file of its that remains fails the
-build. What stays is the store: root roots the packages in
-`/nix/var/nix/gcroots/devbox-image`, taking only the environments'
-`.flox/run` links that name a valid store path.
-
-### The NixOS image (being built up: lab-9v1.5)
-
-Its successor ([ADR 0001](../../../docs/adr/0001-devbox-v2-host-layer-tool-and-config.md))
-is a NixOS image built from the repository's flake: the same workflow builds
-it for pull requests as throwaway test images, and publishes it from main to
-the `devbox-nixos` family (`.github/workflows/devbox-nixos.yml`, as the same
-builder). It sets itself up from `devbox-config` at boot, with no boot
-script: `nixos_image = true` (with `image` set to that family) drops the
-template's `startup-script`. Nothing boots it yet; the workspace switches
-over in lab-9v1.7.
+The box's security properties are tested before an image is made:
+`nix/tests/invariants.nix` boots its configuration in a VM on every pull
+request (the `invariants` check): the metadata firewall, sudo, homes,
+symlinks in homes, Nix's trusted users, and Teleport's and the tbots'
+configs.
 
 ## Idle cost
 
@@ -167,29 +154,24 @@ under a new name (`data_disk_name`) and copy the files across. Done once
 
 ## Boot
 
-Every VM runs [`startup.sh.tftpl`](startup.sh.tftpl) on boot. It formats the
-data disk only if it's blank, mounts it, creates the `dev` user (UID 2000,
-no root: see [`dev` isn't root](#dev-isnt-root)) and `devbox-admin`, then
-starts the Teleport node and the idle timer *before* installing Docker and
-Flox. If a later step fails, the VM is still reachable and still powers
-itself off. The rootful Docker daemon, with `br_netfilter` loaded for
-Talos-in-Docker dev clusters, is root's alone; dev and the agents each have a
-rootless one.
+The image boots into its generic system, then `devbox-setup` reads the
+config and switches the box to the deployment's ([the image](#the-image)).
+The data disk is formatted only if it's blank, mounted at `/data`, and
+`/home` is bound onto it; a VM without it still boots, and is still
+reachable. `dev` (UID 2000, no root: see [`dev` isn't root](#dev-isnt-root)),
+`devbox-admin` and the agent users are declared with fixed UIDs, so files on
+the disk keep their owners across VMs. The rootful Docker daemon, with
+`br_netfilter` loaded for Talos-in-Docker dev clusters, is root's alone; dev
+and the agents each have a rootless one. `devbox check --wait` (which
+`devbox up` runs) waits for `devbox-setup`.
 
 ## Claude Code and Rex
 
-Claude Code comes from devbox-base, pinned, for every user, but it runs only
-as an agent identity: dev's `claude` hands off to `devbox-agent` (see
-[Claude doesn't run as dev](#claude-doesnt-run-as-dev)). The boot script
-installs Rex for `dev`, into `~/.local` on the data disk: so once per data
-disk, and skipped on every boot after. Rex is the per-user install (`--user`), and `rex server install` sets
-up its service. Rex's lingering flag, which starts that service at boot, lives
-on the boot disk, so the script turns it on again (`loginctl enable-linger
-dev`) on every VM.
-
-It's last in the boot script, so a failed download can't stop the Teleport
-node or the idle timer. The first boot on a new data disk takes a couple of
-minutes longer while they install.
+Claude Code is in the image, for every user, but it runs only as an agent
+identity: dev's `claude` hands off to `devbox-agent` (see
+[Claude doesn't run as dev](#claude-doesnt-run-as-dev)). Rex is in the image
+too (`nix/rex-user.nix`), as dev's user service, started at boot whether or
+not dev logs in. Its state is on the data disk.
 
 ## Rex from iPhone and Mac
 
@@ -352,9 +334,11 @@ boot disk and goes with the VM. Your images and volumes from before dev went
 rootless are still in `/data/docker`, the rootful daemon's; remove them from
 there once you don't need them (`sudo docker system prune -a`).
 
-The boot script, which runs as root, writes nothing into a home itself: what
-goes there (`~/.zshenv`, `~/.kube`, Rex's drop-in) is written as the home's
-owner, so a symlink in a home can't turn root's write against the system.
+Root writes nothing into a home itself: what goes there (`~/.zshenv`,
+`~/.kube`, gcloud's and git's config) is written by a unit that runs as the
+home's owner (`nix/sessions.nix`, `nix/identities.nix`), so a symlink in a
+home can't turn root's write against the system. The VM test plants such
+symlinks and checks.
 
 ## Agents run as agent identities, not `dev`
 
@@ -388,15 +372,16 @@ identity given UID 2001 takes over its home on the next boot
 Claude Code on the box runs as an agent identity, never as you: a session as
 `dev` would hold your git identity and your gh, gcloud and tsh logins, and
 everything it pushed would be yours. So dev's `claude` is a wrapper, first on
-dev's PATH ([`devbox-dev-claude.sh`](devbox-dev-claude.sh)): in a checkout it
+dev's PATH (`/usr/local/lib/devbox/dev-bin/claude`, the devbox tool): in a
+checkout it
 runs `devbox-agent -C` on that checkout, Claude as the repo's identity in its
 own clone; elsewhere it refuses and says how. Pass `--as NAME` through
 `devbox-agent` for another identity. Arguments go to Claude.
 
 It's a guardrail, not a wall: the real binary still runs by its path. If it
 does, the SessionStart hook in Claude Code's managed settings
-(`/etc/claude-code/managed-settings.json`, from
-[`claude-session-context.sh`](claude-session-context.sh)) warns you and tells
+(`/etc/claude-code/managed-settings.json`, which runs the devbox tool's
+`claude-session-context`) warns you and tells
 Claude that the session holds your identities. dev needs no Claude login on
 the box; agents use theirs from Secret Manager. Remove an old one once, as
 dev: `rm ~/.claude/.credentials.json`.
@@ -404,8 +389,8 @@ dev: `rm ~/.claude/.credentials.json`.
 ### What agents are told about their access
 
 As an agent user, the same hook gives Claude its identity's access summary:
-`/etc/devbox/agent-access/<name>.md`, which the boot script renders from
-`agent_identities` ([`agent-access.md.tftpl`](agent-access.md.tftpl)). It
+`/etc/devbox/agent-access/<name>.md`, which `devbox-setup` renders from the
+config at boot (`internal/box/templates/agent-access.md.tmpl`). It
 names the kubeconfig and each cluster's groups with what they may do
 (`agent_kubernetes_groups`), the repositories the identity may change and
 those it may only read, its Google service account, and how its PRs get
@@ -448,7 +433,8 @@ the same path under its home (`~/code/ocidex` →
 App. It clones the checkouts the repo's Flox environment includes by path too
 (`{ dir = "../common" }`), so the include resolves, then runs Claude Code
 inside `flox activate`: every tool the repo declares is on the agent's PATH.
-Tools belong in the repos' Flox environments, never in this boot script.
+Tools belong in the repos' Flox environments, or for every session in the
+image (`nix/tools.nix`).
 Clones that exist are only fetched, so the agent's branches and uncommitted
 work survive between sessions. Only your checkouts' paths and remotes cross
 over, never their files: a shared checkout would let an agent plant hooks
@@ -473,14 +459,14 @@ devbox-agent [--as NAME] CMD...    # CMD as an agent user, in its home
 
 `devbox-agent` is `sudo -u agent-<name>` with a fresh environment: nothing of
 yours carries over but the terminal settings. Agent homes are on the data
-disk, and the boot script installs Claude Code for each there. The scripts
-are [`devbox-agent.sh`](devbox-agent.sh) (yours) and
-[`devbox-agent-workspace.sh`](devbox-agent-workspace.sh) (the agent's half).
+disk; Claude Code comes from the image. Both halves (yours, and the agent's
+`devbox-agent-workspace`) are the devbox tool's (`internal/box`).
 
 The metadata block matters: that token is the VM's own identity, the one
-Teleport trusts to join the node and every agent bot. It's a systemd unit
-(`devbox-agent-firewall`), ordered before the agent users' services, so it's
-in place on every boot.
+Teleport trusts to join the node and every agent bot. It's an nftables table
+(`devbox-metadata`, `nix/metadata-firewall.nix`) that rejects the metadata
+server, over IPv4 and IPv6, for dev and each agent user by UID and for Nix's
+build users by group, in place from boot.
 
 ### An agent identity's own identities
 
@@ -583,10 +569,7 @@ security boundary in its own right.
   which can do nothing the user can't.
 
 `devbox check` reports whether the managed settings require the sandbox, and
-whether bubblewrap starts for each agent user. Ubuntu lets a program create
-user namespaces only if an AppArmor profile allows it, so the boot script
-installs one for bubblewrap (`/etc/apparmor.d/devbox-bwrap`). rootlesskit
-already has one.
+whether bubblewrap starts for each agent user.
 
 ### GitHub for agents
 
@@ -642,9 +625,9 @@ GitHub's public API.
 
 ### Docker for agents
 
-Each agent user has its own Docker daemon, rootless: Ubuntu's dockerd under
-rootlesskit, run by that user's systemd manager
-(`devbox-agent-docker.service`, which runs only for the `agents` group), with
+Each agent user has its own Docker daemon, rootless: NixOS's rootless
+Docker, run by that user's systemd manager (`docker.service`, which runs
+only for dev and the `agents` group), with
 containers in that user's namespace. Agent shells set
 `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`, so `docker`,
 `docker compose`, `docker buildx` and testcontainers just work. Images and
@@ -655,12 +638,9 @@ containers get the network through slirp4netns, a process of the agent
 user's, so the metadata-server block covers them, and they can't reach
 services on the box's loopback. Privileged containers (Talos-in-Docker,
 `make dev-up`) don't work rootless: run those as `devbox-admin`, or on a
-scratch VM. Logs: as the user, `journalctl --user -u devbox-agent-docker`, or
-as `devbox-admin`, `sudo journalctl _UID=<uid> -u devbox-agent-docker`. dev's
-daemon is the same unit, run by dev's manager.
-
-`dockerd-rootless.sh` is Docker's own launcher, vendored from the release
-matching Ubuntu's `docker.io` (which ships dockerd but not the launcher).
+scratch VM. Logs: as the user, `journalctl --user -u docker`, or as
+`devbox-admin`, `sudo journalctl _UID=<uid> -u docker`. dev's daemon is the
+same unit, run by dev's manager.
 
 ### Kubernetes for agents
 

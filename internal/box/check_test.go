@@ -52,54 +52,11 @@ func TestCheckReExecsThroughSudo(t *testing.T) {
 	}
 }
 
-// healthyRoot answers every root check the way a good box does.
-func healthyRoot(t *testing.T) *fakeBox {
-	f := newFakeBox(t, root).withConfig(sampleConfig(t))
-	f.answer("systemctl show -p ActiveState --value google-startup-scripts.service", "inactive\n", nil)
-	f.answer("systemctl show -p Result --value google-startup-scripts.service", "success\n", nil)
-	f.file("/etc/devbox/image.json", `{"image":"devbox-image-1"}`, 0o644)
-	f.file("/run/devbox/boot-installs", "", 0o644)
-	f.answer("getent group nixbld", "nixbld:x:30000:\n", nil)
-	f.answer("sudo -n -l -U dev /usr/bin/true", "", errExit1)
-	f.answer("id -nG dev", "dev\n", nil)
-	f.file("/etc/claude-code/managed-settings.json", `{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false}}`, 0o644)
-	f.answer("runuser -l dev -c command -v claude", devClaudePath+"\n", nil)
-	f.answer("nix --extra-experimental-features nix-command config show trusted-users", "root\n", nil)
-	for _, name := range []string{"main", "docs"} {
-		f.answer("runuser -l agent-"+name+" -c '/usr/local/bin/devbox' box devbox-check --as-agent '"+name+"'", "  ok    from "+name+"\n", nil)
-	}
-	return f
-}
-
-func TestCheckHealthyBox(t *testing.T) {
-	f := healthyRoot(t)
-	if code := f.main("devbox-check"); code != 0 {
-		t.Fatalf("exit %d:\n%s", code, f.out.String())
-	}
-	out := f.out.String()
-	for _, want := range []string{
-		"box\n  ok    boot script finished",
-		"image devbox-image-1: boot installed no packages",
-		"metadata firewall covers nixbld (30000)",
-		"identity docs (agent-docs)\n  ok    tbot running\n  ok    from docs",
-		"devbox-check: 0 failed, 1 warnings", // dev has no tbot unit here
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output lacks %q:\n%s", want, out)
-		}
-	}
-	if !f.ran("iptables -C OUTPUT -m owner --gid-owner agents --suppl-groups -d 169.254.169.254 -j REJECT") ||
-		!f.ran("ip6tables -C OUTPUT -m owner --uid-owner 2000 -d fd20:ce::254 -j REJECT") {
-		t.Errorf("firewall checks: %v", f.runs)
-	}
-}
-
 func TestCheckFailures(t *testing.T) {
 	f := healthyRoot(t)
 	f.answer("sudo -n -l -U dev /usr/bin/true", "", nil)
 	f.answer("id -nG dev", "dev docker\n", nil)
 	f.answer("systemctl is-active -q teleport", "", errExit1)
-	f.answer("iptables -C OUTPUT -m owner --uid-owner 2000 -d 169.254.169.254 -j REJECT", "", errExit1)
 	f.answer("runuser -l agent-main -c '/usr/local/bin/devbox' box devbox-check --as-agent 'main'", "  FAIL  from main\n", nil)
 	if code := f.main("devbox-check"); code != 1 {
 		t.Fatalf("exit %d", code)
@@ -108,8 +65,7 @@ func TestCheckFailures(t *testing.T) {
 		"FAIL  dev may run any command as root",
 		"FAIL  dev is in the docker or sudo group: dev docker",
 		"FAIL  Teleport node not running",
-		"FAIL  metadata firewall misses dev",
-		"devbox-check: 5 failed",
+		"devbox-check: 4 failed",
 	} {
 		if !strings.Contains(f.out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, f.out.String())
@@ -132,11 +88,11 @@ func TestCheckAsAgent(t *testing.T) {
 	defer func() { metadataProbeURL, tokenInfoURL = oldMeta, oldInfo }()
 
 	f := newFakeBox(t, agentMain).withConfig(sampleConfig(t))
-	f.Environ = []string{"PATH=" + AgentBinDir + ":/bin:/home/agent-main/.local/state/devbox-base/.flox/run/bin"}
+	f.Environ = []string{"PATH=" + AgentBinDir + ":" + strings.TrimSuffix(systemBin, "/")}
 	f.file(AgentBinDir+"/gh", "", 0o755)
 	for _, tool := range append(requiredTools, "bwrap", "socat") {
 		if tool != "gh" {
-			f.file("/home/agent-main/.local/state/devbox-base/.flox/run/bin/"+tool, "", 0o755)
+			f.file(systemBin+tool, "", 0o755)
 		}
 	}
 	f.file("/home/agent-main/.kube/config", "", 0o600)
@@ -230,10 +186,9 @@ func TestNftRejects(t *testing.T) {
 	}
 }
 
-// healthyNixOS answers every root check the way a good NixOS box does.
-func healthyNixOS(t *testing.T) *fakeBox {
+// healthyRoot answers every root check the way a good box does.
+func healthyRoot(t *testing.T) *fakeBox {
 	f := newFakeBox(t, root).withConfig(sampleConfig(t))
-	f.file("/etc/NIXOS", "", 0o644)
 	f.file("/run/current-system/nixos-version", "26.11.20261223.a70507a\n", 0o644)
 	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "active\n", nil)
 	f.answer("systemctl show -p Result --value devbox-setup.service", "success\n", nil)
@@ -251,8 +206,8 @@ func healthyNixOS(t *testing.T) *fakeBox {
 	return f
 }
 
-func TestCheckHealthyNixOS(t *testing.T) {
-	f := healthyNixOS(t)
+func TestCheckHealthyBox(t *testing.T) {
+	f := healthyRoot(t)
 	if code := f.main("devbox-check"); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, f.out.String())
 	}
@@ -262,21 +217,17 @@ func TestCheckHealthyNixOS(t *testing.T) {
 		"ok    metadata firewall covers agents",
 		"ok    metadata firewall covers nixbld (30000)",
 		"ok    metadata firewall covers dev",
+		"identity docs (agent-docs)\n  ok    tbot running\n  ok    from docs",
 		"devbox-check: 0 failed, 1 warnings", // dev has no tbot unit here
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	for _, line := range f.runs {
-		if strings.HasPrefix(line, "iptables") || strings.Contains(line, "google-startup-scripts") {
-			t.Errorf("ran %q on NixOS", line)
-		}
-	}
 }
 
-func TestCheckNixOSFailures(t *testing.T) {
-	f := healthyNixOS(t)
+func TestCheckBootAndFirewallFailures(t *testing.T) {
+	f := healthyRoot(t)
 	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "failed\n", nil)
 	f.answer("systemctl show -p Result --value devbox-setup.service", "exit-code\n", nil)
 	f.answer("journalctl -b -u devbox-setup -o cat --no-pager",
@@ -298,7 +249,7 @@ func TestCheckNixOSFailures(t *testing.T) {
 		}
 	}
 
-	g := healthyNixOS(t)
+	g := healthyRoot(t)
 	g.answer("nft list table inet devbox-metadata", "", errExit1)
 	g.main("devbox-check")
 	if !strings.Contains(g.out.String(), "FAIL  metadata firewall: no nftables table devbox-metadata") {
@@ -306,7 +257,7 @@ func TestCheckNixOSFailures(t *testing.T) {
 	}
 }
 
-func TestCheckAsAgentNixOSTools(t *testing.T) {
+func TestCheckAsAgentToolsFromTheImage(t *testing.T) {
 	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	refused.Close()
 	old := metadataProbeURL
@@ -314,7 +265,6 @@ func TestCheckAsAgentNixOSTools(t *testing.T) {
 	defer func() { metadataProbeURL = old }()
 
 	f := newFakeBox(t, agentMain).withConfig(sampleConfig(t))
-	f.file("/etc/NIXOS", "", 0o644)
 	f.Environ = []string{"PATH=" + AgentBinDir + ":" + strings.TrimSuffix(systemBin, "/") + ":/home/agent-main/.local/bin"}
 	f.file(AgentBinDir+"/gh", "", 0o755)
 	for _, tool := range append(requiredTools, "bwrap", "socat") {
@@ -331,8 +281,5 @@ func TestCheckAsAgentNixOSTools(t *testing.T) {
 	out := f.out.String()
 	if !strings.Contains(out, "FAIL  not from the image: claude") {
 		t.Errorf("output:\n%s", out)
-	}
-	if strings.Contains(out, "devbox-base") {
-		t.Errorf("mentions devbox-base on NixOS:\n%s", out)
 	}
 }

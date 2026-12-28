@@ -1,7 +1,8 @@
-# Sample inputs for rendering the boot script without a cloud account
-# (scripts/check-boot-script). They exercise every branch the template has:
-# two identities, Kubernetes, GitHub, dotfiles, git signing, zsh.
+# Sample inputs for rendering the devbox-config without a cloud account
+# (scripts/check-devbox-config). They exercise every part of it: two
+# identities, Kubernetes, GitHub, dotfiles, git signing, zsh.
 project_id          = "example-project"
+image               = "projects/example-project/global/images/family/devbox-nixos"
 teleport_proxy_addr = "teleport.example.com:443"
 
 agent_identities = {

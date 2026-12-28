@@ -30,7 +30,7 @@ let
   agentBinDir = "/usr/local/lib/devbox-agent/bin";
   helper = "${agentBinDir}/git-credential-devbox-github";
 
-  # tbot's config for one identity (as modules/gcp/workspace/tbot.yaml.tftpl).
+  # tbot's config for one identity.
   tbotConfig =
     {
       user,

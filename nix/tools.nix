@@ -1,5 +1,5 @@
-# What every session gets: the tools devbox-base had, as system packages
-# (from the pinned unstable input, as Flox's catalog gave them), Docker,
+# What every session gets: the tools (the old devbox-base's), as system
+# packages (from the pinned unstable input, as Flox's catalog gave them), Docker,
 # login profiles, Claude Code's managed settings, and GitHub's SSH host keys.
 # Flox stays only for repositories' own environments (ADR 0001); Rex is in
 # rex-user.nix.

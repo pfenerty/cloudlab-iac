@@ -276,7 +276,7 @@ func (a *App) up(ctx context.Context, args []string) error {
 	for i := 0; i < a.ProbeAttempts; i++ {
 		if last = a.Teleport.Probe(ctx, a.Settings.Login, name); last == nil {
 			fmt.Fprintln(a.Out, " ready.")
-			fmt.Fprintln(a.Out, "Checking auth and tools once the boot script finishes (devbox check)...")
+			fmt.Fprintln(a.Out, "Checking auth and tools once the boot setup finishes (devbox check)...")
 			if err := a.check(ctx, "--wait"); err != nil {
 				fmt.Fprintf(a.Err, "%s is up, but devbox check failed (above). Connect to look: devbox ssh\n", name)
 				return exitError(1)

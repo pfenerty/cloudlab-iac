@@ -1,7 +1,7 @@
 # Rex, for dev: its release binary, pinned to a version and the SHA-256 of
 # the stable channel's arm64 archive
-# (https://blob.superlogical.com/api/releases/rex/stable). scripts/update-pins
-# bumps the boot script's copy of these; keep them in step until the cut-over.
+# (https://blob.superlogical.com/api/releases/rex/stable, which names both).
+# Bump both by hand.
 {
   lib,
   stdenv,

@@ -1,8 +1,7 @@
 # The quality gates (AGENTS.md, CONTRIBUTING.md) on every pull request:
 # formatting, validation of every module, example and root, tflint, checkov,
-# the generated module docs, shellcheck on the scripts and on the boot
-# script rendered with sample values (scripts/check-boot-script), and the
-# devbox tool's tests and config contract (scripts/check-devbox-config); and
+# the generated module docs, shellcheck on the scripts, and the devbox
+# tool's tests and config contract (scripts/check-devbox-config); and
 # the devbox's security invariants as a VM test (the `invariants` job). The
 # humans-merge ruleset (github.tf) requires both jobs on main.
 #
@@ -98,11 +97,10 @@ jobs:
           exit "$status"
 
       - name: shellcheck (scripts)
-        # dockerd-rootless.sh is vendored unchanged from moby. Scripts in
-        # other languages (by their #! line) are left to the next step.
+        # Scripts in other languages (by their #! line) are left to the next
+        # step.
         run: |
-          git ls-files scripts 'modules/gcp/workspace/*.sh' \
-            | grep -v '^modules/gcp/workspace/dockerd-rootless\.sh$' \
+          git ls-files scripts \
             | while read -r f; do head -n1 "$f" | grep -q python || echo "$f"; done \
             | xargs shellcheck --severity=warning
 
@@ -111,9 +109,6 @@ jobs:
           git ls-files scripts | while read -r f; do
             if head -n1 "$f" | grep -q python; then python3 -m py_compile "$f" && echo "ok: $f"; fi
           done
-
-      - name: shellcheck (rendered boot script)
-        run: scripts/check-boot-script
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

@@ -53,12 +53,12 @@ m: "" {
   r2c4: "pfenerty/planning" {class: grant}
   r2c5: "devbox-agent-homelab@\nreads the Claude secrets" {class: grant}
 
-  r3: "image builder\nGitHub Actions, not an agent:\ndevbox-image.yml on main only" {class: rowhead}
+  r3: "image builder\nGitHub Actions, not an agent:\ndevbox-nixos.yml on main only" {class: rowhead}
   r3c1: "none\n(reads public repos'\nFlox locks, anonymously)" {class: card}
   r3c2: "none" {class: deny}
   r3c3: "none" {class: deny}
   r3c4: "public repositories only\n(its own checkout)" {class: grant}
-  r3c5: "devbox-image-builder@\ninstances, disks, images\nnamed devbox-image-* only" {class: grant}
+  r3c5: "devbox-image-builder@\nimages named\ndevbox-image-* only" {class: grant}
 
   r4: "every identity\nis refused" {class: rowhead}
   r4c1: "a repo no identity maps\n(devbox-agent -C refuses)" {class: deny}

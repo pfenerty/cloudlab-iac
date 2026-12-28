@@ -14,7 +14,7 @@
   description = "cloudlab-iac: the devbox host and tool";
 
   # The OS from the stable release; the tools people and agents use (Claude
-  # Code, gh, gcloud, kubectl, ...: what devbox-base had) from unstable, as
+  # Code, gh, gcloud, kubectl, ...: the old devbox-base's) from unstable, as
   # Flox's catalog gave them. Both pinned by flake.lock.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

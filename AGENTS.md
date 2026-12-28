@@ -39,13 +39,13 @@ apply and show the plan. Applies change real infrastructure.
 | `modules/teleport` | Standalone self-hosted Teleport server (AWS) |
 | `modules/gcp/teleport` | The same on Google Cloud. `modules/gcp/` holds the GCP side of the migration |
 | `modules/gcp/workspace` | The cloud dev workspace (template, data disk, Teleport GCP join) |
-| `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` resources |
-| `cmd/devbox`, `internal/` | The devbox tool (Go, ADR 0001): the workspace's Mac side (`internal/cli`: up, repo, down, status, ssh, admin, check, snapshot, tailnet, config) and its on-box helpers (`internal/box`: one multi-call binary, linked as devbox-agent, devbox-check, ...; deployed by the NixOS image, lab-9v1.5). `internal/config` is the devbox-config contract's schema |
+| `modules/gcp/image-builder` | Who builds the devbox image: GitHub Actions through WIF, limited to `devbox-image-*` images |
+| `flake.nix`, `nix/` | The devbox host (ADR 0001): NixOS, built into an arm64 GCE image. `nix/system.nix` is the box, `nix/host.nix` the image, `nix/tests/invariants.nix` its security tests |
+| `cmd/devbox`, `internal/` | The devbox tool (Go, ADR 0001): the workspace's Mac side (`internal/cli`: up, repo, down, status, ssh, admin, check, snapshot, tailnet, config) and its on-box helpers (`internal/box`: one multi-call binary, linked as devbox-agent, devbox-check, ...; deployed by the NixOS image). `internal/config` is the devbox-config contract's schema |
 | `scripts/devbox` | Shim: builds `cmd/devbox` from the checkout and runs it |
 | `scripts/check-devbox-config` | Renders the workspace's devbox-config with sample inputs and validates it strictly against `internal/config` (CI) |
-| `scripts/devbox-image` | Builds the devbox image (also run by `.github/workflows/devbox-image.yml`) |
-| `scripts/check-boot-script` | Renders the boot script with sample inputs and shellchecks it (CI) |
-| `scripts/update-pins` | Bumps the pinned Flox, Teleport apt key and Rex downloads and their checksums |
+| `scripts/devbox-nixos-image` | Boots a throwaway VM from a test image (or main's), with the live template's devbox-config; also what CI publishes images with (`.github/workflows/devbox-nixos.yml`) |
+| `scripts/devbox-nixos-envs`, `scripts/devbox-nixos-build-inputs` | What the image carries beyond its system: the mapped repositories' Flox environments, and what its boot rebuild would otherwise download (CI) |
 | `scripts/remote.sh` | Laptop side of the runner: upload, run-task, follow logs, ECS Exec shell |
 | `examples/` | Each module on its own, with local, gitignored state and tfvars |
 | `docs/hardening.md` | STIG/CIS accounting |
@@ -57,47 +57,47 @@ apply and show the plan. Applies change real infrastructure.
 `bd` from `~/code/common`. tflint, checkov, terraform-docs and shellcheck
 aren't in it yet. `.github/workflows/checks.yml` runs every gate on each PR,
 and the humans-merge ruleset (`github.tf`, `required_checks`) requires its
-`checks` job on main. Before pushing:
+`checks` and `invariants` jobs on main. Before pushing:
 
 ```sh
 tofu fmt -recursive -check
 tofu init -backend=false && tofu validate   # in each module, example and root
 pre-commit run --all-files   # tflint, terraform-docs, checkov (see CONTRIBUTING.md)
-shellcheck --severity=warning scripts/* modules/gcp/workspace/*.sh   # not dockerd-rootless.sh (vendored)
-scripts/check-boot-script    # renders startup.sh.tftpl with sample inputs, then shellcheck
+shellcheck --severity=warning scripts/*   # the shell ones; the Python ones must py_compile
 go vet ./... && go test ./...  # the devbox tool; gofmt -l cmd internal prints nothing
 scripts/check-devbox-config  # renders devbox-config, validates it against the Go schema
+nix fmt -- --check nix flake.nix   # with Nix: the flake's formatting
+nix build .#checks.x86_64-linux.invariants   # the VM test; needs a Linux builder with KVM (CI's invariants job)
 ```
 
 The devbox-config document (`modules/gcp/workspace/config.tf`) and its schema
 (`internal/config`) change together. `scripts/check-devbox-config --update`
-refreshes the Go tests' copies of the render and of each identity's access
-summary (the Go renderer, `internal/box/templates`, must match
-`agent-access.md.tftpl` until cut-over). A field that isn't additive bumps
-the document's `version`. Until cut-over (lab-9v1.7), a change to a helper
-the boot template embeds lands in both its bash and `internal/box`.
+refreshes the Go tests' copy of the render (`internal/config/testdata/
+sample.json`), which the VM test boots with too. Its sample inputs are
+`modules/gcp/workspace/tests/sample.tfvars`: when the config gains an input,
+add a sample value there. A field that isn't additive bumps the document's
+`version`.
 
 Generated `BEGIN_TF_DOCS` tables are regenerated with terraform-docs v0.20.0
 (newer versions change the table style), never edited by hand. A checkov
 finding is fixed or skipped inline (`# checkov:skip=ID:reason`) on the resource.
-`scripts/check-boot-script` needs the boot script's inputs to be the module's
-variables only (`local.startup_script`), and covers the template's branches
-through `modules/gcp/workspace/tests/boot-script.tfvars`: when the template
-gains an input, add a sample value there.
 
-The devbox image is built without Packer: `scripts/devbox-image` runs
-`devbox-image-build.sh` as a throwaway VM's startup script and images its
-disk. System packages belong in `modules/gcp/workspace/devbox-packages.sh`,
-which both the image build and the boot script run, never in
-`startup.sh.tftpl` directly. Changes to it or to devbox-base rebuild the image
-on merge.
+The devbox host is NixOS (ADR 0001). Its tools, users, services and
+firewall are Nix modules under `nix/`; the deployment's specifics come from
+the template's devbox-config, which the box reads at boot and rebuilds itself
+with (`nix/boot.nix`). `.github/workflows/devbox-nixos.yml` builds the image
+on arm64 and publishes it into the `devbox-nixos` family from main (pull
+requests get throwaway `devbox-nixos-test` images). A security property of
+the box (who reaches the metadata server, who has root, what runs as whom)
+gets a test in `nix/tests/invariants.nix`. Building the image on a Mac needs
+an aarch64-linux builder.
 
-Nothing the boot script or image build downloads from outside Ubuntu's
-archive and Flox locks is unpinned: Flox's .deb and Teleport's apt key
-(`devbox-packages.sh`) and Rex's archive (`startup.sh.tftpl`) are checked
-against SHA-256 values committed there, and a mismatch fails. Renovate
-can't bump them (Flox publishes no checksums); `scripts/update-pins` does.
-Don't add a `curl | sh` or an unchecked download.
+Every download is pinned: `flake.lock` pins nixpkgs, and each `fetchurl` and
+binary release (`nix/teleport.nix`, `nix/rex.nix`, `nix/gce.nix`) carries
+its hash. `nix/teleport.nix`'s version follows the workspace's
+`teleport_version` (Renovate bumps that one; bump the hash with it):
+`scripts/check-devbox-config` fails when they differ. Don't add a
+`curl | sh` or an unchecked download.
 
 ## Issue tracking
 

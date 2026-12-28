@@ -5,7 +5,7 @@ output "teleport" {
     zone            = local.zone
     service_account = google_service_account.this.email
     node_token_name = local.join_token_name
-    # The Linux login with root on the VM (startup.sh.tftpl). Only the
+    # The Linux login with root on the VM (nix/users.nix). Only the
     # Teleport role that requires per-session MFA grants it.
     admin_login = "devbox-admin"
     agents = {
@@ -57,13 +57,8 @@ output "service_account_email" {
 }
 
 output "image_build" {
-  description = "What scripts/devbox-image builds the devbox image with, so it matches this template: machine type, subnetwork, boot disk size, Teleport version, and the repositories whose Flox environments it preloads (every mapped checkout). Not secret."
+  description = "What the NixOS image carries for this template (.github/workflows/devbox-nixos.yml): the repositories whose Flox environments it preloads (every mapped checkout). Not secret."
   value = {
-    machine_type      = var.machine_type
-    subnetwork        = google_compute_subnetwork.this.self_link
-    disk_size_gb      = var.boot_disk_size
-    teleport_version  = var.teleport_version
-    base_image_family = "ubuntu-2404-lts-arm64"
-    repos             = sort(keys(local.checkouts))
+    repos = sort(keys(local.checkouts))
   }
 }

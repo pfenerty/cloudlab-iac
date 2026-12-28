@@ -1,6 +1,6 @@
 # 0001: Devbox v2: NixOS host, a Go devbox tool, one JSON config
 
-- Status: accepted
+- Status: accepted; implemented 2026-12-28 (cut-over: lab-9v1.7)
 - Date: 2026-12-26
 - Issue: lab-9v1.1 (epic lab-9v1)
 
