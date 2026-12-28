@@ -12,7 +12,7 @@
 # Everything the evaluation needs is in the image's store: the flake's own
 # source and its locked nixpkgs. On the box, the same loop works by hand:
 #   sudo DEVBOX_CONFIG=/etc/devbox/config.json \
-#     DEVBOX_IMAGE_ENVS=$(readlink -f /run/current-system/devbox-image-envs.json) \
+#     DEVBOX_IMAGE_PATHS=$(readlink -f /run/current-system/devbox-image-paths.json) \
 #     nixos-rebuild switch --impure --flake /etc/devbox/flake#devbox
 {
   config,
@@ -38,11 +38,11 @@ let
       # devbox-rebuild: build this box's system from the flake with
       # /etc/devbox/config.json read in, and switch to it if it differs.
       export DEVBOX_CONFIG=/etc/devbox/config.json
-      # The repositories' environments the image was built with
-      # (nix/flox-envs.nix): the running system carries the list.
-      if [ -e /run/current-system/devbox-image-envs.json ]; then
-        DEVBOX_IMAGE_ENVS=$(readlink -f /run/current-system/devbox-image-envs.json)
-        export DEVBOX_IMAGE_ENVS
+      # The extra paths the image was built with (nix/image-paths.nix): the
+      # running system carries the list.
+      if [ -e /run/current-system/devbox-image-paths.json ]; then
+        DEVBOX_IMAGE_PATHS=$(readlink -f /run/current-system/devbox-image-paths.json)
+        export DEVBOX_IMAGE_PATHS
       fi
       out=$(nix build --impure --no-link --print-out-paths \
         "path:${self}#nixosConfigurations.devbox.config.system.build.toplevel")
@@ -65,6 +65,9 @@ let
       mapfile -t wants < <(systemctl show --property=Wants --value multi-user.target | tr ' ' '\n' | grep .)
       for u in "''${wants[@]}"; do
         [ "$(systemctl show --property=LoadState --value "$u")" = loaded ] || continue
+        # Targets such as network.target come up on their own and refuse a
+        # start by hand.
+        [ "$(systemctl show --property=RefuseManualStart --value "$u")" = no ] || continue
         systemctl start --no-block "$u" || echo "devbox-rebuild: couldn't start $u"
       done
       if [ "$status" != 0 ]; then

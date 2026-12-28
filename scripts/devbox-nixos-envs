@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The store paths of every mapped repository's Flox environment, for the
-# NixOS image (nix/flox-envs.nix): from each repository's locked
+# NixOS image (nix/image-paths.nix): from each repository's locked
 # .flox/env/manifest.lock alone, nothing activated, so no repository's hook
 # runs anywhere. Only aarch64-linux paths that cache.nixos.org serves are
 # kept; a repository without a readable lock is reported, not fatal.

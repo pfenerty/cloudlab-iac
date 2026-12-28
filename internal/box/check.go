@@ -169,6 +169,15 @@ func (b *Box) checkBox(ctx context.Context, r *report) {
 		if v, err := os.ReadFile(b.Path("/run/current-system/nixos-version")); err == nil {
 			r.ok("NixOS %s", strings.TrimSpace(string(v)))
 		}
+		// The image carries what the boot rebuild needs (its build_inputs,
+		// nix/image-paths.nix): any path Nix fetched is one it missed.
+		if out, err := b.Output(ctx, Cmd{Name: "journalctl", Args: []string{"-b", "-u", "devbox-setup", "-o", "cat", "--no-pager"}, Stderr: io.Discard}); err == nil {
+			if n := countDownloads(string(out)); n > 0 {
+				r.warn("boot rebuild downloaded %d paths: the image misses them (journalctl -b -u devbox-setup | grep 'copying path')", n)
+			} else {
+				r.ok("boot rebuild downloaded nothing")
+			}
+		}
 	}
 
 	// The devbox image should leave nothing to install.
@@ -270,6 +279,18 @@ func (b *Box) checkBox(ctx context.Context, r *report) {
 	} else {
 		r.warn("Nix not installed (yet?)")
 	}
+}
+
+// countDownloads counts the store paths a Nix log says it fetched from a
+// binary cache ("copying path '/nix/store/...' from 'https://...'").
+func countDownloads(log string) int {
+	n := 0
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, "copying path '/nix/store/") && strings.Contains(line, "' from 'http") {
+			n++
+		}
+	}
+	return n
 }
 
 // checkIptablesFirewall: Ubuntu's boot script's iptables rules keep the

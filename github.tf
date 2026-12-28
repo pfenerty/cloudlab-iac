@@ -235,6 +235,10 @@ resource "github_actions_variable" "devbox_image" {
     DEVBOX_TEST_IMAGE_WIF_PROVIDER    = module.image_builder.test_workload_identity_provider
     DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT = module.image_builder.test_service_account
     DEVBOX_TEST_IMAGE_BUCKET          = module.image_builder.images_bucket
+    # The NixOS image (.github/workflows/devbox-nixos.yml), published from
+    # main as the builder.
+    DEVBOX_NIXOS_IMAGE_BUCKET = module.image_builder.images_bucket
+    DEVBOX_NIXOS_IMAGE_FAMILY = local.devbox_nixos_image_family
   }
 
   repository    = data.github_repository.cloudlab_iac.name

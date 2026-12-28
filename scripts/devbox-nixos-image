@@ -9,6 +9,13 @@
 #                               (deleted with it)
 #   devbox-nixos-image log      its serial console
 #   devbox-nixos-image delete   delete the VM
+#   devbox-nixos-image publish FILE NAME FAMILY KEEP UPLOAD LABELS
+#                               what CI runs: FILE (the .raw.tar.gz) to
+#                               UPLOAD (gs://...), then image NAME in FAMILY
+#                               with LABELS; the upload deleted either way,
+#                               and only the newest KEEP of FAMILY kept
+#
+# DEVBOX_NIXOS_FAMILY=devbox-nixos boots main's published image instead.
 #
 # The test VM joins Teleport as the config's node name (devbox), so run it
 # only while the devbox is down.
@@ -17,7 +24,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 project=${DEVBOX_PROJECT:-pfenerty-cloudlab}
 zone=${DEVBOX_ZONE:-us-central1-a}
-family=devbox-nixos-test
+family=${DEVBOX_NIXOS_FAMILY:-devbox-nixos-test}
 vm=devbox-image-test
 gc() { gcloud --project "$project" --quiet "$@"; }
 
@@ -39,9 +46,27 @@ test_vm() {
     --labels lab=devbox-nixos-test
 }
 
+publish() {
+  local file=$1 name=$2 fam=$3 keep=$4 upload=$5 labels=$6 status=0
+  gcloud storage cp "$file" "$upload"
+  gc compute images create "$name" --source-uri "$upload" --family "$fam" \
+    --architecture ARM64 --guest-os-features UEFI_COMPATIBLE,GVNIC \
+    --labels "$labels" || status=$?
+  gcloud storage rm "$upload" || true
+  [ "$status" = 0 ] || return "$status"
+  gc compute images list --no-standard-images --filter="family=$fam" \
+    --sort-by=~creationTimestamp --format='value(name)' |
+    tail -n +"$((keep + 1))" | xargs -r gcloud --project "$project" --quiet compute images delete
+}
+
 case ${1:-} in
   test) test_vm ;;
   log) gc compute instances get-serial-port-output "$vm" --zone "$zone" ;;
   delete) gc compute instances delete "$vm" --zone "$zone" ;;
+  publish)
+    [ $# = 7 ] || { echo "usage: devbox-nixos-image publish FILE NAME FAMILY KEEP UPLOAD LABELS" >&2; exit 2; }
+    shift
+    publish "$@"
+    ;;
   *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

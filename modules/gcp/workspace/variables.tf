@@ -53,6 +53,12 @@ variable "image" {
   description = "Boot image or image family. Must match machine_type's architecture."
 }
 
+variable "nixos_image" {
+  type        = bool
+  default     = false
+  description = "Whether image is the NixOS devbox image (flake.nix, docs/adr/0001), which sets itself up from devbox-config: the template then carries no startup script. Otherwise image is Ubuntu (or the devbox image built on it), set up by the boot script."
+}
+
 variable "spot" {
   type        = bool
   default     = true

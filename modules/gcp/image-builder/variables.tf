@@ -19,10 +19,10 @@ variable "github_repository_id" {
   description = "That repository's numeric ID: names can be reused after a rename or deletion, IDs can't."
 }
 
-variable "github_workflow" {
-  type        = string
-  default     = ".github/workflows/devbox-image.yml"
-  description = "The workflow file allowed to act as the builder, and only from the default branch."
+variable "github_workflows" {
+  type        = list(string)
+  default     = [".github/workflows/devbox-image.yml", ".github/workflows/devbox-nixos.yml"]
+  description = "The workflow files allowed to act as the builder, and only from github_branch: the Ubuntu image's and the NixOS image's, until the cut-over retires the first."
 }
 
 variable "github_branch" {
