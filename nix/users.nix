@@ -78,6 +78,15 @@ in
     }
   ) agents;
 
+  # The homes, on the data disk. NixOS makes them at activation, before
+  # /home is bound onto the disk, so a blank disk would hide them: tmpfiles
+  # runs after the mounts, makes any that's missing and, since the disk
+  # outlives any one VM, holds each to its owner alone on every boot.
+  systemd.tmpfiles.rules = [
+    "d /home/dev 0750 dev dev -"
+  ]
+  ++ lib.mapAttrsToList (_: a: "d ${a.home} 0750 ${a.user} ${a.user} -") agents;
+
   programs.zsh.enable = devShell == pkgs.zsh || agentShell == pkgs.zsh;
 
   # sudo: dev may run anything as an agent user (devbox-agent starts their
