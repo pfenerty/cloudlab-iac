@@ -42,14 +42,19 @@ def full(p):
 def derivations(drv):
     """drv's build graph: {drv path: {"outputs": {name: path}, "inputs": {drv: [outputs]}}}."""
     shown = json.loads(nix("derivation", "show", "-r", drv))
-    shown = shown.get("derivations", shown)  # newer Nix wraps it
+    # Nix 2.32+ wraps them ({"derivations": ..., "version": N}), names them
+    # by base name, and nests their inputs ({"inputs": {"drvs": ...}}).
+    shown = shown.get("derivations", shown)
     graph = {}
     for d, v in shown.items():
         outs = {n: full(o["path"]) for n, o in v.get("outputs", {}).items() if o.get("path")}
+        drvs = v["inputs"].get("drvs", {}) if "inputs" in v else v.get("inputDrvs", {})
         inputs = {}
-        for i, spec in v.get("inputDrvs", {}).items():
+        for i, spec in drvs.items():
             inputs[full(i)] = spec["outputs"] if isinstance(spec, dict) else spec
         graph[full(d)] = {"outputs": outs, "inputs": inputs}
+    if not any(g["inputs"] for g in graph.values()):
+        sys.exit("devbox-nixos-build-inputs: read no derivation's inputs (a new `nix derivation show` format?)")
     return graph
 
 
@@ -104,6 +109,9 @@ def main():
                     level.setdefault(i, [])
                     level[i] = sorted(set(level[i]) | set(ios))
         print(f"devbox-nixos-build-inputs: {config}: {len(built)} derivations built on the box so far")
+        # A deployment's system rebuilds at least its users, units and /etc.
+        if len(built) < 3:
+            sys.exit(f"devbox-nixos-build-inputs: {config}: only {len(built)} derivations to build; the walk is broken")
 
     listing["build_inputs"] = sorted(wanted)
     with open(paths_file, "w") as f:
