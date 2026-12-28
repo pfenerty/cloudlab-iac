@@ -218,7 +218,8 @@ func namesReviewer(args []string) bool {
 }
 
 // realGH is the first gh on PATH that isn't this wrapper (a Flox
-// environment's pinned gh, say), else /usr/bin/gh.
+// environment's pinned gh, say), else the system's: /usr/bin/gh, or the
+// NixOS image's.
 func (b *Box) realGH() string {
 	self, _ := os.Executable()
 	selfDir := ""
@@ -244,6 +245,9 @@ func (b *Box) realGH() string {
 			continue
 		}
 		return p
+	}
+	if b.nixOS() {
+		return systemBin + "gh"
 	}
 	return "/usr/bin/gh"
 }

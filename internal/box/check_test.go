@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -189,5 +190,139 @@ func TestCheckAsAgentFailures(t *testing.T) {
 		if !strings.Contains(f.out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, f.out.String())
 		}
+	}
+}
+
+// nftListing is `nft list table inet devbox-metadata` on a NixOS box
+// (nix/metadata-firewall.nix, with the sample config's agents).
+func nftListing(t *testing.T) string {
+	data, err := os.ReadFile("testdata/nft-devbox-metadata.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestNftRejects(t *testing.T) {
+	listing := nftListing(t)
+	uids, gids := nftRejects(listing, "skuid"), nftRejects(listing, "skgid")
+	for _, u := range []string{"2000", "2001", "2002"} {
+		if !uids[u] {
+			t.Errorf("uid %s not covered: %v", u, uids)
+		}
+	}
+	if !gids["30000"] || len(gids) != 1 {
+		t.Errorf("gids %v", gids)
+	}
+	// A rule over one family only covers nobody.
+	v4only := "ip daddr 169.254.169.254 meta skuid 2003 reject with icmp port-unreachable\n"
+	if nftRejects(v4only, "skuid")["2003"] {
+		t.Error("IPv4 alone counted")
+	}
+	// Nor does a rule that doesn't reject.
+	accept := "ip daddr 169.254.169.254 meta skuid 2004 accept\nip6 daddr fd20:ce::254 meta skuid 2004 accept\n"
+	if nftRejects(accept, "skuid")["2004"] {
+		t.Error("accept counted")
+	}
+}
+
+// healthyNixOS answers every root check the way a good NixOS box does.
+func healthyNixOS(t *testing.T) *fakeBox {
+	f := newFakeBox(t, root).withConfig(sampleConfig(t))
+	f.file("/etc/NIXOS", "", 0o644)
+	f.file("/run/current-system/nixos-version", "26.11.20261223.a70507a\n", 0o644)
+	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "active\n", nil)
+	f.answer("systemctl show -p Result --value devbox-setup.service", "success\n", nil)
+	f.answer("nft list table inet devbox-metadata", nftListing(t), nil)
+	f.answer("getent group nixbld", "nixbld:x:30000:\n", nil)
+	f.answer("sudo -n -l -U dev /usr/bin/true", "", errExit1)
+	f.answer("id -nG dev", "dev\n", nil)
+	f.file("/etc/claude-code/managed-settings.json", `{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false}}`, 0o644)
+	f.answer("runuser -l dev -c command -v claude", devClaudePath+"\n", nil)
+	f.answer("nix --extra-experimental-features nix-command config show trusted-users", "root\n", nil)
+	for _, name := range []string{"main", "docs"} {
+		f.answer("runuser -l agent-"+name+" -c '/usr/local/bin/devbox' box devbox-check --as-agent '"+name+"'", "  ok    from "+name+"\n", nil)
+	}
+	return f
+}
+
+func TestCheckHealthyNixOS(t *testing.T) {
+	f := healthyNixOS(t)
+	if code := f.main("devbox-check"); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, f.out.String())
+	}
+	out := f.out.String()
+	for _, want := range []string{
+		"box\n  ok    boot setup finished\n  ok    NixOS 26.11.20261223.a70507a",
+		"ok    metadata firewall covers agents",
+		"ok    metadata firewall covers nixbld (30000)",
+		"ok    metadata firewall covers dev",
+		"devbox-check: 0 failed, 1 warnings", // dev has no tbot unit here
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, line := range f.runs {
+		if strings.HasPrefix(line, "iptables") || strings.Contains(line, "google-startup-scripts") {
+			t.Errorf("ran %q on NixOS", line)
+		}
+	}
+}
+
+func TestCheckNixOSFailures(t *testing.T) {
+	f := healthyNixOS(t)
+	f.answer("systemctl show -p ActiveState --value devbox-setup.service", "failed\n", nil)
+	f.answer("systemctl show -p Result --value devbox-setup.service", "exit-code\n", nil)
+	// agent-docs (2002) and dev left out; nixbld still covered.
+	f.answer("nft list table inet devbox-metadata", strings.ReplaceAll(nftListing(t), "{ 2000, 2001, 2002 }", "2001"), nil)
+	f.main("devbox-check")
+	for _, want := range []string{
+		"FAIL  boot setup: failed, exit-code (journalctl -u devbox-setup)",
+		"FAIL  metadata firewall misses agents: agent-docs",
+		"ok    metadata firewall covers nixbld (30000)",
+		"FAIL  metadata firewall misses dev",
+	} {
+		if !strings.Contains(f.out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, f.out.String())
+		}
+	}
+
+	g := healthyNixOS(t)
+	g.answer("nft list table inet devbox-metadata", "", errExit1)
+	g.main("devbox-check")
+	if !strings.Contains(g.out.String(), "FAIL  metadata firewall: no nftables table devbox-metadata") {
+		t.Errorf("no table:\n%s", g.out.String())
+	}
+}
+
+func TestCheckAsAgentNixOSTools(t *testing.T) {
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	refused.Close()
+	old := metadataProbeURL
+	metadataProbeURL = refused.URL
+	defer func() { metadataProbeURL = old }()
+
+	f := newFakeBox(t, agentMain).withConfig(sampleConfig(t))
+	f.file("/etc/NIXOS", "", 0o644)
+	f.Environ = []string{"PATH=" + AgentBinDir + ":" + strings.TrimSuffix(systemBin, "/") + ":/home/agent-main/.local/bin"}
+	f.file(AgentBinDir+"/gh", "", 0o755)
+	for _, tool := range append(requiredTools, "bwrap", "socat") {
+		if tool == "gh" {
+			continue
+		}
+		dir := systemBin
+		if tool == "claude" {
+			dir = "/home/agent-main/.local/bin/" // shadowing the image's
+		}
+		f.file(dir+tool, "", 0o755)
+	}
+	f.main("devbox-check", "--as-agent", "main")
+	out := f.out.String()
+	if !strings.Contains(out, "FAIL  not from the image: claude") {
+		t.Errorf("output:\n%s", out)
+	}
+	if strings.Contains(out, "devbox-base") {
+		t.Errorf("mentions devbox-base on NixOS:\n%s", out)
 	}
 }

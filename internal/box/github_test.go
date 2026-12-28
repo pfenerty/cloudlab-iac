@@ -160,3 +160,15 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+func TestRealGHFallsBackToTheSystems(t *testing.T) {
+	f := newFakeBox(t, agentMain)
+	f.Environ = []string{"PATH=" + AgentBinDir + ":/bin"}
+	if got := f.realGH(); got != "/usr/bin/gh" {
+		t.Errorf("Ubuntu: %s", got)
+	}
+	f.file("/etc/NIXOS", "", 0o644)
+	if got := f.realGH(); got != systemBin+"gh" {
+		t.Errorf("NixOS: %s", got)
+	}
+}
