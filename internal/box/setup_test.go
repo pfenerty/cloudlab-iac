@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// The Go renderer must match Terraform's agent-access.md.tftpl
-// (scripts/check-devbox-config refreshes the golden copies).
-func TestAccessSummaryMatchesTerraform(t *testing.T) {
+// The access summaries devbox-setup renders, against their golden copies
+// (testdata/access-NAME.md).
+func TestAccessSummaryMatchesGolden(t *testing.T) {
 	cfg := sampleConfig(t)
 	for _, name := range cfg.AgentNames() {
 		want, err := os.ReadFile("testdata/access-" + name + ".md")

@@ -8,8 +8,8 @@
 #                 path)
 #   dev           git signing with your Mac's key through the forwarded
 #                 agent (~/.gitconfig.local, included from ~/.gitconfig);
-#                 and what the Ubuntu boot script left that would shadow
-#                 this image's packages: ~/.local/bin/{claude,rex,rex-open}
+#                 and what the Ubuntu image (before ADR 0001) left on the
+#                 data disk that would shadow this image's packages: ~/.local/bin/{claude,rex,rex-open}
 #                 and Rex's user unit in ~/.config
 #   agents        ~/.local/bin/claude goes the same way; Claude Code's
 #                 apiKeyHelper set (api_key auth) or removed (subscription)
@@ -95,6 +95,7 @@ let
     wantedBy = [ "multi-user.target" ];
     after = [
       "home.mount"
+      "devbox-homes.service"
       "devbox-setup.service"
     ];
     before = [ "user@${toString uid}.service" ];

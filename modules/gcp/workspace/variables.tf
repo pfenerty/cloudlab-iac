@@ -49,14 +49,7 @@ variable "machine_type" {
 
 variable "image" {
   type        = string
-  default     = "ubuntu-os-cloud/ubuntu-2404-lts-arm64"
-  description = "Boot image or image family. Must match machine_type's architecture."
-}
-
-variable "nixos_image" {
-  type        = bool
-  default     = false
-  description = "Whether image is the NixOS devbox image (flake.nix, docs/adr/0001), which sets itself up from devbox-config: the template then carries no startup script. Otherwise image is Ubuntu (or the devbox image built on it), set up by the boot script."
+  description = "Boot image or image family: the NixOS devbox image (flake.nix, docs/adr/0001), which sets itself up from the template's devbox-config. Must match machine_type's architecture (arm64)."
 }
 
 variable "spot" {
@@ -265,7 +258,7 @@ variable "agent_claude_auth" {
 variable "dev_dotfiles" {
   type        = string
   default     = null
-  description = "dev's dotfiles, as a chezmoi source repository on GitHub (OWNER/REPO), applied once per data disk at dev's first interactive login with a forwarded SSH agent (devbox-dotfiles). Their tools come from devbox-base, so add any they need there. null: none."
+  description = "dev's dotfiles, as a chezmoi source repository on GitHub (OWNER/REPO), applied once per data disk at dev's first interactive login with a forwarded SSH agent (devbox-dotfiles). Their tools come from the image (nix/tools.nix), so add any they need there. null: none."
   validation {
     condition     = var.dev_dotfiles == null || can(regex("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$", var.dev_dotfiles))
     error_message = "dev_dotfiles is OWNER/REPO."
@@ -275,7 +268,7 @@ variable "dev_dotfiles" {
 variable "dev_shell" {
   type        = string
   default     = "/bin/bash"
-  description = "dev's login shell: /bin/bash or /usr/bin/zsh. Both get devbox-base at login."
+  description = "dev's login shell: /bin/bash or /usr/bin/zsh (by these paths; the image maps them to its bash and zsh)."
   validation {
     condition     = contains(["/bin/bash", "/usr/bin/zsh"], var.dev_shell)
     error_message = "dev_shell is /bin/bash or /usr/bin/zsh."

@@ -1,9 +1,9 @@
 # The quality gates (AGENTS.md, CONTRIBUTING.md) on every pull request:
 # formatting, validation of every module, example and root, tflint, checkov,
-# the generated module docs, shellcheck on the scripts and on the boot
-# script rendered with sample values (scripts/check-boot-script), and the
-# devbox tool's tests and config contract (scripts/check-devbox-config). The
-# humans-merge ruleset (github.tf) requires the `checks` job on main.
+# the generated module docs, shellcheck on the scripts, and the devbox
+# tool's tests and config contract (scripts/check-devbox-config); and
+# the devbox's security invariants as a VM test (the `invariants` job). The
+# humans-merge ruleset (github.tf) requires both jobs on main.
 #
 # Read-only and secret-free: it runs on agents' PRs, and nothing here may
 # reach Google Cloud, Teleport or GitHub as anyone. Actions are pinned by SHA.
@@ -97,11 +97,10 @@ jobs:
           exit "$status"
 
       - name: shellcheck (scripts)
-        # dockerd-rootless.sh is vendored unchanged from moby. Scripts in
-        # other languages (by their #! line) are left to the next step.
+        # Scripts in other languages (by their #! line) are left to the next
+        # step.
         run: |
-          git ls-files scripts 'modules/gcp/workspace/*.sh' \
-            | grep -v '^modules/gcp/workspace/dockerd-rootless\.sh$' \
+          git ls-files scripts \
             | while read -r f; do head -n1 "$f" | grep -q python || echo "$f"; done \
             | xargs shellcheck --severity=warning
 
@@ -110,9 +109,6 @@ jobs:
           git ls-files scripts | while read -r f; do
             if head -n1 "$f" | grep -q python; then python3 -m py_compile "$f" && echo "ok: $f"; fi
           done
-
-      - name: shellcheck (rendered boot script)
-        run: scripts/check-boot-script
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -131,3 +127,27 @@ jobs:
 
       - name: devbox-config render matches the tool's schema
         run: scripts/check-devbox-config
+
+  # The devbox's security invariants (nix/tests/invariants.nix): its
+  # configuration booted in a NixOS VM test, on x86_64 for the runners' KVM
+  # (the image's arm64-only parts aren't in it). Required by the ruleset
+  # too, as `invariants`.
+  invariants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM for the runner's user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - name: VM test
+        run: nix build -L .#checks.x86_64-linux.invariants

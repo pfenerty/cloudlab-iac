@@ -56,7 +56,7 @@ locals {
   # GitHub Actions (app 15368) can report them, so a commit status posted by
   # anything else doesn't count.
   required_checks = {
-    "cloudlab-iac" = ["checks"] # .github/workflows/checks.yml
+    "cloudlab-iac" = ["checks", "invariants"] # .github/workflows/checks.yml
   }
 }
 
@@ -218,8 +218,8 @@ resource "github_repository_file" "agent_trust_policy_tektonic_ci" {
   overwrite_on_create = true
 }
 
-# The devbox image workflow's settings (.github/workflows/devbox-image.yml):
-# which Google identity it acts as, and what it builds. None is secret, so
+# The devbox image workflow's settings (.github/workflows/devbox-nixos.yml):
+# which Google identities it acts as, and what it builds. None is secret, so
 # they're variables, not secrets.
 data "github_repository" "cloudlab_iac" {
   full_name = "pfenerty/cloudlab-iac"
@@ -235,10 +235,9 @@ resource "github_actions_variable" "devbox_image" {
     DEVBOX_TEST_IMAGE_WIF_PROVIDER    = module.image_builder.test_workload_identity_provider
     DEVBOX_TEST_IMAGE_SERVICE_ACCOUNT = module.image_builder.test_service_account
     DEVBOX_TEST_IMAGE_BUCKET          = module.image_builder.images_bucket
-    # The NixOS image (.github/workflows/devbox-nixos.yml), published from
-    # main as the builder.
+    # The image, published from main as the builder.
     DEVBOX_NIXOS_IMAGE_BUCKET = module.image_builder.images_bucket
-    DEVBOX_NIXOS_IMAGE_FAMILY = local.devbox_nixos_image_family
+    DEVBOX_NIXOS_IMAGE_FAMILY = local.devbox_image_family
   }
 
   repository    = data.github_repository.cloudlab_iac.name

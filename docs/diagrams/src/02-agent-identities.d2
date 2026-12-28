@@ -41,7 +41,7 @@ vm: "devbox VM" {
       }
     }
 
-    user: "agent-NAME\nuid 20xx · group agents\nno sudo, rootless Docker\ntools: devbox-base + the repo's Flox env" {
+    user: "agent-NAME\nuid 20xx · group agents\nno sudo, rootless Docker\ntools: the image's + the repo's Flox env" {
       class: node
       icon: ../icons/claude.svg
     }

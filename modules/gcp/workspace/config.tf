@@ -2,12 +2,12 @@
 # everything the devbox tool needs to know about this deployment, in the
 # instance template's metadata as devbox-config. The Go tool (cmd/devbox,
 # internal/config) defines its schema. Change both together: CI renders this
-# with tests/boot-script.tfvars and validates it strictly against the schema
+# with tests/sample.tfvars and validates it strictly against the schema
 # (scripts/check-devbox-config). Additive changes keep the version; anything
 # else bumps it, and the tool refuses a version it doesn't know.
 #
-# No secrets: only the names of Secret Manager secrets. Like the boot script,
-# it depends on the module's variables alone, so CI can render it.
+# No secrets: only the names of Secret Manager secrets. It depends on the
+# module's variables alone, so CI can render it.
 locals {
   devbox_config = jsonencode({
     version   = 1

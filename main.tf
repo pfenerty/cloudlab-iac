@@ -49,12 +49,11 @@ module "teleport" {
   labels     = local.labels
 }
 
-# The cloud dev workspace: a spot Arm VM created on demand by scripts/devbox,
-# reached only through Teleport, with a persistent data disk.
-# The devbox image: what the workspace's VMs boot from, built by a GitHub
-# Actions workflow (scripts/devbox-image, .github/workflows/devbox-image.yml)
-# that acts in Google Cloud only through this module's identity. The workflow
-# reads its settings from the DEVBOX_IMAGE_* repository variables (github.tf).
+# The devbox image: what the workspace's VMs boot from, the NixOS flake
+# (flake.nix, docs/adr/0001) built and published by a GitHub Actions
+# workflow (.github/workflows/devbox-nixos.yml) that acts in Google Cloud
+# only through this module's identities. The workflow reads its settings
+# from the DEVBOX_* repository variables (github.tf).
 module "image_builder" {
   source = "./modules/gcp/image-builder"
 
@@ -66,21 +65,15 @@ module "image_builder" {
 }
 
 locals {
-  devbox_image_family = "devbox"
-  # The NixOS image's family (.github/workflows/devbox-nixos.yml publishes
-  # into it from main). Nothing boots it yet: the workspace switches with
-  # nixos_image = true and image = this family (lab-9v1.7).
-  devbox_nixos_image_family = "devbox-nixos"
-  # scripts/devbox-image's settings, so the image matches the template.
-  devbox_image_config = merge(module.workspace.image_build, {
-    project = local.project_id
-    zone    = local.zone
-    family  = local.devbox_image_family
-    keep    = 3
-    labels  = local.labels
-  })
+  # The image's family: devbox-nixos.yml publishes into it from main.
+  devbox_image_family = "devbox-nixos"
+  # What the workflow builds the image with (the repositories whose Flox
+  # environments it carries), so it matches the template.
+  devbox_image_config = module.workspace.image_build
 }
 
+# The cloud dev workspace: a spot Arm VM created on demand by scripts/devbox,
+# reached only through Teleport, with a persistent data disk.
 module "workspace" {
   source = "./modules/gcp/workspace"
 
@@ -92,10 +85,8 @@ module "workspace" {
   agent_claude_auth   = local.agent_claude_auth
   labels              = local.labels
 
-  # The newest devbox image (scripts/devbox-image), resolved at each `devbox
-  # up`: Docker, Teleport, Flox and every mapped repository's environment
-  # come preinstalled. Back to "ubuntu-os-cloud/ubuntu-2404-lts-arm64" (the
-  # boot script then installs it all) if the family is ever empty.
+  # The newest NixOS devbox image, resolved at each `devbox up`. It sets
+  # itself up from the template's devbox-config at boot.
   image = "projects/${local.project_id}/global/images/family/${local.devbox_image_family}"
 
   # Your git on the box: commits signed with your Mac's GitHub key (GLaDOS),
@@ -107,7 +98,8 @@ module "workspace" {
   }
 
   # Your shell on the box: zsh with your chezmoi dotfiles, applied at your
-  # first login with a forwarded agent. Their tools come from devbox-base.
+  # first login with a forwarded agent. Their tools come from the image
+  # (nix/tools.nix).
   # 100 GiB, from 200 (2026-12-26: 36 GiB used, mostly Go and build
   # caches). A new name, since a disk can't shrink; devbox-data was copied
   # across (lab-0sg).

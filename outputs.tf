@@ -41,6 +41,6 @@ output "teleport_inputs" {
 }
 
 output "devbox_image" {
-  description = "scripts/devbox-image's settings: where and how to build the devbox image so it matches the workspace's template. Not secret; also the DEVBOX_IMAGE_CONFIG repository variable."
+  description = "What the NixOS devbox image is built with so it matches the workspace's template (scripts/devbox-nixos-envs). Not secret; also the DEVBOX_IMAGE_CONFIG repository variable."
   value       = local.devbox_image_config
 }

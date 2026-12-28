@@ -8,7 +8,7 @@ import (
 )
 
 // sample is Terraform's render with modules/gcp/workspace/tests/
-// boot-script.tfvars. CI also validates a fresh render
+// sample.tfvars. CI also validates a fresh render
 // (scripts/check-devbox-config), so this can't drift far.
 func sample(t *testing.T) []byte {
 	t.Helper()

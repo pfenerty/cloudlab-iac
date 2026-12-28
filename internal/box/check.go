@@ -19,8 +19,8 @@ import (
 )
 
 // requiredTools must resolve for every agent session; baseTools must come
-// from devbox-base, or on NixOS from the system (gh goes through the agents'
-// wrapper, which runs it).
+// from the image's system packages (gh goes through the agents' wrapper,
+// which runs it).
 var (
 	requiredTools = []string{"flox", "git", "gh", "claude", "bd", "kubectl", "tkn", "flux", "gcloud", "repomix", "jq"}
 	baseTools     = []string{"git", "claude", "bd", "kubectl", "tkn", "flux", "gcloud", "repomix", "jq"}
@@ -31,30 +31,6 @@ const devClaudePath = "/usr/local/lib/devbox/dev-bin/claude"
 
 // systemBin is where the NixOS image's packages are on PATH.
 const systemBin = "/run/current-system/sw/bin/"
-
-// nixOS reports whether this box runs the NixOS image (docs/adr/0001)
-// rather than Ubuntu and its boot script.
-func (b *Box) nixOS() bool {
-	_, err := os.Stat(b.Path("/etc/NIXOS"))
-	return err == nil
-}
-
-// bootUnit is the unit that sets the box up at boot: the NixOS image's
-// devbox-setup, or Ubuntu's startup script.
-func (b *Box) bootUnit() string {
-	if b.nixOS() {
-		return "devbox-setup.service"
-	}
-	return "google-startup-scripts.service"
-}
-
-// toolSource names where the agents' tools come from, for repair hints.
-func (b *Box) toolSource() string {
-	if b.nixOS() {
-		return "the image"
-	}
-	return "devbox-base"
-}
 
 // report prints ok / warn / FAIL lines and counts them.
 type report struct {
@@ -90,7 +66,7 @@ func (r *report) count(out []byte) {
 // Check is devbox-check [--wait]: smoke-test the workspace's auth and tools.
 //
 // It runs as root (it re-runs itself through sudo). --wait first waits for
-// the boot script to finish. For the box: the boot script succeeded,
+// the boot setup (devbox-setup) to finish. For the box: it succeeded,
 // Teleport and every tbot run, the metadata firewall covers the agents
 // group, Nix's build users and dev, dev isn't root, Claude Code's managed
 // settings require its sandbox, and only root is a Nix trusted user. For
@@ -110,7 +86,7 @@ func Check(ctx context.Context, b *Box, args []string) error {
 	}
 	if len(args) > 0 && args[0] == "--wait" {
 		for range 120 {
-			if b.unitProp(ctx, b.bootUnit(), "ActiveState") != "activating" {
+			if b.unitProp(ctx, "devbox-setup.service", "ActiveState") != "activating" {
 				break
 			}
 			b.Sleep(10 * time.Second)
@@ -149,54 +125,31 @@ func (b *Box) unitProp(ctx context.Context, unit, prop string) string {
 }
 
 func (b *Box) checkBox(ctx context.Context, r *report) {
-	unit, what := b.bootUnit(), "boot script"
-	if b.nixOS() {
-		what = "boot setup"
-	}
-	state := b.unitProp(ctx, unit, "ActiveState")
-	result := b.unitProp(ctx, unit, "Result")
+	// devbox-setup reads the template's devbox-config and rebuilds the box
+	// from it (nix/boot.nix); it stays active once done (RemainAfterExit).
+	state := b.unitProp(ctx, "devbox-setup.service", "ActiveState")
+	result := b.unitProp(ctx, "devbox-setup.service", "Result")
 	switch {
-	// devbox-setup stays active once done (RemainAfterExit); the startup
-	// script goes inactive.
-	case (state == "inactive" || state == "active" && b.nixOS()) && result == "success":
-		r.ok("%s finished", what)
+	case state == "active" && result == "success":
+		r.ok("boot setup finished")
 	case state == "activating":
-		r.fail("%s still running (try devbox-check --wait)", what)
+		r.fail("boot setup still running (try devbox-check --wait)")
 	default:
-		r.fail("%s: %s, %s (journalctl -u %s)", what, state, result, strings.TrimSuffix(unit, ".service"))
+		r.fail("boot setup: %s, %s (journalctl -u devbox-setup)", state, result)
 	}
-	if b.nixOS() {
-		if v, err := os.ReadFile(b.Path("/run/current-system/nixos-version")); err == nil {
-			r.ok("NixOS %s", strings.TrimSpace(string(v)))
-		}
-		// The image carries what the boot rebuild needs (its build_inputs,
-		// nix/image-paths.nix): any path Nix fetched is one it missed.
-		if out, err := b.Output(ctx, Cmd{Name: "journalctl", Args: []string{"-b", "-u", "devbox-setup", "-o", "cat", "--no-pager"}, Stderr: io.Discard}); err == nil {
-			if n := countDownloads(string(out)); n > 0 {
-				r.warn("boot rebuild downloaded %d paths: the image misses them (journalctl -b -u devbox-setup | grep 'copying path')", n)
-			} else {
-				r.ok("boot rebuild downloaded nothing")
-			}
+	if v, err := os.ReadFile(b.Path("/run/current-system/nixos-version")); err == nil {
+		r.ok("NixOS %s", strings.TrimSpace(string(v)))
+	}
+	// The image carries what the boot rebuild needs (its build_inputs,
+	// nix/image-paths.nix): any path Nix fetched is one it missed.
+	if out, err := b.Output(ctx, Cmd{Name: "journalctl", Args: []string{"-b", "-u", "devbox-setup", "-o", "cat", "--no-pager"}, Stderr: io.Discard}); err == nil {
+		if n := countDownloads(string(out)); n > 0 {
+			r.warn("boot rebuild downloaded %d paths: the image misses them (journalctl -b -u devbox-setup | grep 'copying path')", n)
+		} else {
+			r.ok("boot rebuild downloaded nothing")
 		}
 	}
 
-	// The devbox image should leave nothing to install.
-	image := ""
-	if data, err := os.ReadFile(b.Path("/etc/devbox/image.json")); err == nil {
-		var im struct {
-			Image string `json:"image"`
-		}
-		if json.Unmarshal(data, &im) == nil {
-			image = im.Image
-		}
-	}
-	if installs, err := os.ReadFile(b.Path("/run/devbox/boot-installs")); err == nil {
-		if s := strings.Join(strings.Fields(string(installs)), " "); s != "" {
-			r.warn("boot installed %s (image %s: missing or older than the template; scripts/devbox-image build)", s, or(image, "none"))
-		} else {
-			r.ok("image %s: boot installed no packages", or(image, "unknown"))
-		}
-	}
 	if b.Quiet(ctx, "systemctl", "is-active", "-q", "teleport") {
 		r.ok("Teleport node running")
 	} else {
@@ -209,11 +162,7 @@ func (b *Box) checkBox(ctx context.Context, r *report) {
 			nixbld = f[2]
 		}
 	}
-	if b.nixOS() {
-		b.checkNftFirewall(ctx, r, nixbld)
-	} else {
-		b.checkIptablesFirewall(ctx, r, nixbld)
-	}
+	b.checkNftFirewall(ctx, r, nixbld)
 
 	// dev isn't root: sudo as root for nothing but devbox-check, and neither
 	// group that amounts to root.
@@ -291,28 +240,6 @@ func countDownloads(log string) int {
 		}
 	}
 	return n
-}
-
-// checkIptablesFirewall: Ubuntu's boot script's iptables rules keep the
-// agents (by supplementary group), Nix's build users and dev off the
-// metadata server.
-func (b *Box) checkIptablesFirewall(ctx context.Context, r *report, nixbld string) {
-	for _, g := range []string{"agents", nixbld} {
-		label := g
-		if g != "agents" {
-			label = "nixbld (" + g + ")"
-		}
-		if b.metadataRule(ctx, "--gid-owner", g, "--suppl-groups") {
-			r.ok("metadata firewall covers %s", label)
-		} else {
-			r.fail("metadata firewall misses %s", label)
-		}
-	}
-	if b.metadataRule(ctx, "--uid-owner", strconv.Itoa(config.DevUID)) {
-		r.ok("metadata firewall covers dev")
-	} else {
-		r.fail("metadata firewall misses dev")
-	}
 }
 
 // checkNftFirewall: the NixOS image's devbox-metadata table
@@ -395,14 +322,6 @@ func nftRejects(listing, key string) map[string]bool {
 		}
 	}
 	return both
-}
-
-// metadataRule reports whether iptables and ip6tables both refuse the
-// metadata server to the owner match given.
-func (b *Box) metadataRule(ctx context.Context, owner ...string) bool {
-	v4 := append(append([]string{"-C", "OUTPUT", "-m", "owner"}, owner...), "-d", "169.254.169.254", "-j", "REJECT")
-	v6 := append(append([]string{"-C", "OUTPUT", "-m", "owner"}, owner...), "-d", "fd20:ce::254", "-j", "REJECT")
-	return b.Quiet(ctx, "iptables", v4...) && b.Quiet(ctx, "ip6tables", v6...)
 }
 
 // sandboxRequired reports whether Claude Code's managed settings turn the
@@ -547,7 +466,7 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	if _, err := os.Lstat(b.Path(kubeconfig)); err != nil {
 		r.ok("Kubernetes: none for this identity")
 	} else if b.which("kubectl") == "" {
-		r.fail("Kubernetes: kubectl not on PATH (%s)", b.toolSource())
+		r.fail("Kubernetes: kubectl not on PATH (the image)")
 	} else {
 		canI := func(what string) string {
 			out, _ := b.Output(ctx, Cmd{Name: "devbox-agent-env", Args: []string{"kubectl", "auth", "can-i", "get", what, "-A"}, Env: hostileEnv(b.Environ), Stderr: io.Discard})
@@ -565,17 +484,11 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	// own user and network namespaces, as Claude's Bash runs it.
 	switch {
 	case b.which("bwrap") == "" || b.which("socat") == "":
-		if b.nixOS() {
-			r.fail("Claude sandbox: bubblewrap or socat missing (nix/tools.nix)")
-		} else {
-			r.fail("Claude sandbox: bubblewrap or socat missing (devbox-packages)")
-		}
+		r.fail("Claude sandbox: bubblewrap or socat missing (nix/tools.nix)")
 	case b.Quiet(ctx, "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--die-with-parent", "true"):
 		r.ok("Claude sandbox: bubblewrap works for %s", b.User.Name)
-	case b.nixOS():
-		r.fail("Claude sandbox: bubblewrap can't start for %s", b.User.Name)
 	default:
-		r.fail("Claude sandbox: bubblewrap can't start for %s (AppArmor? /etc/apparmor.d/devbox-bwrap)", b.User.Name)
+		r.fail("Claude sandbox: bubblewrap can't start for %s", b.User.Name)
 	}
 
 	var missing, elsewhere []string
@@ -589,19 +502,15 @@ func checkAsAgent(ctx context.Context, b *Box, name string) error {
 	} else {
 		r.fail("tools missing: %s", strings.Join(missing, " "))
 	}
-	from := "/.local/state/devbox-base/.flox/"
-	if b.nixOS() {
-		from = systemBin
-	}
 	for _, t := range baseTools {
-		if !strings.Contains(b.which(t), from) {
+		if !strings.HasPrefix(b.which(t), systemBin) {
 			elsewhere = append(elsewhere, t)
 		}
 	}
 	if len(elsewhere) == 0 {
-		r.ok("tools come from %s", b.toolSource())
+		r.ok("tools come from the image")
 	} else {
-		r.fail("not from %s: %s", b.toolSource(), strings.Join(elsewhere, " "))
+		r.fail("not from the image: %s", strings.Join(elsewhere, " "))
 	}
 	return nil
 }

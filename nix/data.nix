@@ -2,7 +2,7 @@
 # everything worth keeping across VMs. Formatted only if blank, mounted at
 # /data, with /home bound onto /data/home. nofail: a VM without one (an image
 # test) still boots.
-{ lib, ... }:
+{ ... }:
 let
   dataDisk = "/dev/disk/by-id/google-data";
 in
@@ -48,8 +48,4 @@ in
       chmod 0700 /data/teleport
     '';
   };
-
-  # Each home is its owner's alone; enforced on every boot, since the disk
-  # outlives any one VM (users.nix sets the same for homes it creates).
-  systemd.tmpfiles.rules = lib.mkAfter [ "z /home/dev 0750 - - -" ];
 }

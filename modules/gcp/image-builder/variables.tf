@@ -1,12 +1,12 @@
 variable "project_id" {
   type        = string
-  description = "The project the images, and the throwaway build VMs, live in."
+  description = "The project the images live in."
 }
 
 variable "name_prefix" {
   type        = string
   default     = "devbox-image-"
-  description = "The builder may create and delete only instances, disks and images whose names start with this (scripts/devbox-image names them so)."
+  description = "The builder may create and delete only images whose names start with this (devbox-nixos.yml names them so; test images add test-)."
 }
 
 variable "github_repository" {
@@ -21,8 +21,8 @@ variable "github_repository_id" {
 
 variable "github_workflows" {
   type        = list(string)
-  default     = [".github/workflows/devbox-image.yml", ".github/workflows/devbox-nixos.yml"]
-  description = "The workflow files allowed to act as the builder, and only from github_branch: the Ubuntu image's and the NixOS image's, until the cut-over retires the first."
+  default     = [".github/workflows/devbox-nixos.yml"]
+  description = "The workflow files allowed to act as the builder, and only from github_branch."
 }
 
 variable "github_branch" {

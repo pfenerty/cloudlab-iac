@@ -149,8 +149,8 @@ resource "teleport_role" "workspace_admin" {
     }
     allow = {
       logins = [local.workspace.admin_login]
-      # The persistent workspace's node (modules/gcp/workspace,
-      # teleport.yaml.tftpl), not scratch VMs.
+      # The persistent workspace's node (nix/teleport-node.nix), not
+      # scratch VMs.
       node_labels = {
         env  = ["dev"]
         kind = ["persistent"]

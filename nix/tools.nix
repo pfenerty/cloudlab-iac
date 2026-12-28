@@ -1,7 +1,8 @@
-# What every session gets: the tools devbox-base had, as system packages
-# (from the pinned unstable input, as Flox's catalog gave them), Docker,
-# login profiles, Claude Code's managed settings, GitHub's SSH host keys, and
-# Rex for dev. Flox stays only for repositories' own environments (ADR 0001).
+# What every session gets: the tools (the old devbox-base's), as system
+# packages (from the pinned unstable input, as Flox's catalog gave them), Docker,
+# login profiles, Claude Code's managed settings, and GitHub's SSH host keys.
+# Flox stays only for repositories' own environments (ADR 0001); Rex is in
+# rex-user.nix.
 {
   config,
   lib,
@@ -15,7 +16,6 @@ let
     inherit (pkgs.stdenv.hostPlatform) system;
     config.allowUnfreePredicate = p: lib.getName p == "claude-code";
   };
-  rex = pkgs.callPackage ./rex.nix { };
 
   claudeAuth = if cfg == null then null else cfg.claude.auth;
   oauthSecret = if cfg == null then null else cfg.claude.claude_oauth_token_secret;
@@ -114,7 +114,7 @@ in
       pkgs.bubblewrap
       pkgs.socat
       pkgs.python3
-      rex
+      pkgs.curl
     ];
 
   # Docker. Rootful, for devbox-admin alone (Talos-in-Docker needs
@@ -164,25 +164,5 @@ in
   programs.ssh.knownHosts."github.com-rsa" = {
     hostNames = [ "github.com" ];
     publicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=";
-  };
-
-  # Rex for dev: always running (so its tailnet device, "devbox", stays
-  # online for Rex on iPhone), with its state on the data disk. Rex keys its
-  # state by machine ID and every VM has a new one: each start drops the
-  # previous VM's claim and takes the state over (the same tailnet device,
-  # signed in once per disk).
-  nixpkgs.config.allowUnfreePredicate = p: lib.getName p == "rex";
-  systemd.user.services.rex = {
-    description = "Rex server";
-    wantedBy = [ "default.target" ];
-    unitConfig.ConditionUser = "dev";
-    serviceConfig = {
-      ExecStartPre = "-${pkgs.coreutils}/bin/rm -f %h/.local/state/rex/machine-owner";
-      ExecStart = "${rex}/bin/rex server run --log-format text --tailscale --tailscale-hostname ${
-        if cfg == null then "devbox" else cfg.name
-      }";
-      Restart = "always";
-      RestartSec = 5;
-    };
   };
 }
