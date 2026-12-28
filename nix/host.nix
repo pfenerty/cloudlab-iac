@@ -21,6 +21,7 @@
     ./tools.nix
     ./sessions.nix
     ./flox.nix
+    ./flox-envs.nix
   ];
 
   system.stateVersion = "26.11";

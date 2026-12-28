@@ -11,7 +11,9 @@
 #
 # Everything the evaluation needs is in the image's store: the flake's own
 # source and its locked nixpkgs. On the box, the same loop works by hand:
-#   sudo DEVBOX_CONFIG=/etc/devbox/config.json nixos-rebuild switch --impure --flake /etc/devbox/flake#devbox
+#   sudo DEVBOX_CONFIG=/etc/devbox/config.json \
+#     DEVBOX_IMAGE_ENVS=$(readlink -f /run/current-system/devbox-image-envs.json) \
+#     nixos-rebuild switch --impure --flake /etc/devbox/flake#devbox
 {
   config,
   lib,
@@ -36,6 +38,12 @@ let
       # devbox-rebuild: build this box's system from the flake with
       # /etc/devbox/config.json read in, and switch to it if it differs.
       export DEVBOX_CONFIG=/etc/devbox/config.json
+      # The repositories' environments the image was built with
+      # (nix/flox-envs.nix): the running system carries the list.
+      if [ -e /run/current-system/devbox-image-envs.json ]; then
+        DEVBOX_IMAGE_ENVS=$(readlink -f /run/current-system/devbox-image-envs.json)
+        export DEVBOX_IMAGE_ENVS
+      fi
       out=$(nix build --impure --no-link --print-out-paths \
         "path:${self}#nixosConfigurations.devbox.config.system.build.toplevel")
       status=0

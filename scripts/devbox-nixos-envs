@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# The store paths of every mapped repository's Flox environment, for the
+# NixOS image (nix/flox-envs.nix): from each repository's locked
+# .flox/env/manifest.lock alone, nothing activated, so no repository's hook
+# runs anywhere. Only aarch64-linux paths that cache.nixos.org serves are
+# kept; a repository without a readable lock is reported, not fatal.
+#
+#   devbox-nixos-envs OUT.json
+#
+# Settings: DEVBOX_IMAGE_CONFIG (JSON, the root's `devbox_image` output; a
+# repository variable for Actions), else `tofu output -json devbox_image`.
+# Public repositories are read anonymously; private ones only where gh can
+# read them (from your Mac, not from Actions).
+set -euo pipefail
+
+out=${1:?usage: devbox-nixos-envs OUT.json}
+root=$(cd "$(dirname "$0")/.." && pwd)
+cfg=${DEVBOX_IMAGE_CONFIG:-}
+[ -n "$cfg" ] || cfg=$(cd "$root" && tofu output -json devbox_image)
+cache=https://cache.nixos.org
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# A store path, as a lock's output may name it.
+path_re='^/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+$'
+
+echo '{}' >"$work/repos.json"
+skipped=()
+while read -r r; do
+  lock=$work/lock.json
+  if ! { gh api -H 'Accept: application/vnd.github.raw' "repos/$r/contents/.flox/env/manifest.lock" >"$lock" 2>/dev/null ||
+    curl -fsSL "https://raw.githubusercontent.com/$r/HEAD/.flox/env/manifest.lock" -o "$lock" 2>/dev/null; }; then
+    skipped+=("$r (no lock readable here)")
+    continue
+  fi
+  # Every output of each package: activation realises them all, not only
+  # the ones it installs.
+  paths=()
+  while IFS= read -r l; do paths+=("$l"); done < <(jq -r '.packages[]? | select(.system == "aarch64-linux")
+    | (.outputs // {}) | .[]' "$lock" | sort -u)
+  kept=()
+  for p in ${paths[@]+"${paths[@]}"}; do
+    [[ $p =~ $path_re ]] || continue
+    if nix path-info --store "$cache" "$p" >/dev/null 2>&1; then
+      kept+=("$p")
+    else
+      echo "devbox-nixos-envs: $r: not on $cache, left out: $p" >&2
+    fi
+  done
+  jq --arg r "$r" '.[$r] = $ARGS.positional' "$work/repos.json" --args ${kept[@]+"${kept[@]}"} >"$work/next.json"
+  mv "$work/next.json" "$work/repos.json"
+  echo "devbox-nixos-envs: $r: ${#kept[@]} of ${#paths[@]} paths"
+done < <(jq -r '.repos[]' <<<"$cfg")
+
+jq '{version: 1, repos: .}' "$work/repos.json" >"$out"
+[ ${#skipped[@]} -eq 0 ] || echo "devbox-nixos-envs: skipped: ${skipped[*]}" >&2
+true
